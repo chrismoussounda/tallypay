@@ -251,6 +251,9 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 /* The public pages read like a page, not a dashboard: one centred column. */
 /* Same frame as the author's portfolio: 1440px at most, margins growing to 56px. */
 .site { gap: 56px; max-width: 1440px; margin-inline: auto; width: 100%; padding-inline: clamp(1rem, 4vw, 3.5rem); }
+/* Which version is live, quietly, under the page. */
+.foot { padding-block: 40px 32px; font-size: 14px; color: var(--dim); }
+.foot a { color: inherit; }
 /* Their header lines up with that column. */
 .top:has(~ main.site) { padding-inline: calc(max(0px, (100% - 1440px) / 2) + clamp(1rem, 4vw, 3.5rem)); }
 .site section { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }

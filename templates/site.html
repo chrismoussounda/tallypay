@@ -9,4 +9,5 @@
   <a class="button second small" href="{% url 'sign-in' %}">{% if user.is_authenticated %}{% translate "Dashboard" %}{% else %}{% translate "Sign in" %}{% endif %}</a>
 </header>
 <main id="main" class="site">{% block main %}{% endblock %}</main>
+<footer class="site foot"><a href="https://github.com/chrismoussounda/tallypay/releases/tag/v{{ version }}">TallyPay v{{ version }}</a>{% if commit %} · <span>{{ commit }}</span>{% endif %}</footer>
 {% endblock %}

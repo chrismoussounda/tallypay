@@ -1,6 +1,8 @@
 import pytest
 from django.test import Client
 
+from config.version import VERSION
+
 pytestmark = pytest.mark.django_db
 
 
@@ -28,3 +30,9 @@ def test_the_theme_switch_never_sends_elsewhere() -> None:
         "/theme", {"theme": "dark", "next": "https://elsewhere.example/"}
     )
     assert answer["Location"] == "/"
+
+
+def test_public_pages_say_which_version_is_live() -> None:
+    page = Client().get("/about").content.decode()
+    assert f"TallyPay v{VERSION}</a>" in page
+    assert f"/releases/tag/v{VERSION}" in page

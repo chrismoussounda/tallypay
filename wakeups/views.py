@@ -4,6 +4,8 @@ from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from config.version import VERSION
+
 from . import qstash
 from .models import WakeUp
 
@@ -21,7 +23,7 @@ def last_wakeup(request: HttpRequest) -> HttpResponse:
 def health(request: HttpRequest) -> JsonResponse:
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
-    return JsonResponse({"status": "ok"})
+    return JsonResponse({"status": "ok", "version": VERSION})
 
 
 @csrf_exempt

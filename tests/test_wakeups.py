@@ -13,6 +13,7 @@ from django.test import Client
 from pytest_django.fixtures import Settings
 from qstash.message import MessageApi
 
+from config.version import VERSION
 from wakeups import qstash
 from wakeups.models import WakeUp
 
@@ -133,4 +134,4 @@ def test_the_pages_answer(client: Client) -> None:
     assert b"None yet" in client.get("/last-wakeup").content
     call(client, sign())
     assert b"Received" in client.get("/last-wakeup").content
-    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/healthz").json() == {"status": "ok", "version": VERSION}

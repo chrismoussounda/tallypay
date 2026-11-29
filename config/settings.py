@@ -9,7 +9,11 @@ ON_VERCEL = "VERCEL" in os.environ
 DEBUG = os.environ.get("DEBUG") == "1" and not ON_VERCEL
 
 SECRET_KEY = os.environ["SECRET_KEY"] if ON_VERCEL else "local-only"
-ALLOWED_HOSTS = [".vercel.app"] if ON_VERCEL else ["localhost", "127.0.0.1"]
+ALLOWED_HOSTS = (
+    [".vercel.app", "tallypay.chrismoussounda.com"]
+    if ON_VERCEL
+    else ["localhost", "127.0.0.1"]
+)
 
 DATABASES = {
     "default": dj_database_url.parse(

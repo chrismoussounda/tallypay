@@ -3,8 +3,8 @@
 A payment ledger and webhook gateway: money is never lost, duplicated or created, even when the
 provider times out, answers twice or disagrees. All money and providers are simulated.
 
-**[Try it](https://tallypay-ledger.vercel.app)** without an account, or read
-[how it was built](https://tallypay-ledger.vercel.app/about).
+**[Try it](https://tallypay.chrismoussounda.com)** without an account, or read
+[how it was built](https://tallypay.chrismoussounda.com/about).
 
 ## The ledger
 

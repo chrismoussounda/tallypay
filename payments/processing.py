@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from provider import backends, client, simulator
+from provider import backends, client, operators
 from provider.backends import Order
 from provider.models import Kind
 from tasks import queue
@@ -25,10 +25,10 @@ def _process(payment_id: uuid.UUID, attempt: int) -> None:
     if payment.status != Payment.Status.PENDING:
         return
     # The payment's own id, so asking twice never charges twice.
-    order = Order(
-        Kind.CHARGE, payment.id, payment.amount, {"scenario": payment.scenario}
-    )
-    client.process("process_payment", attempt, simulator.backend, order, settle)
+    details = {"scenario": payment.scenario, "phone": payment.phone}
+    order = Order(Kind.CHARGE, payment.id, payment.amount, details)
+    backend = operators.backend(payment.provider)
+    client.process("process_payment", attempt, backend, order, settle)
 
 
 @backends.on_callback(Kind.CHARGE)

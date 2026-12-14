@@ -32,6 +32,17 @@ class Scenario(models.TextChoices):
         }
 
 
+class Provider(models.TextChoices):
+    SIMULATOR = "simulator"
+    MTN = "mtn", "MTN"
+
+
+def operator_of(phone: str) -> Provider:
+    if phone.startswith("06"):
+        return Provider.MTN
+    raise ValueError(f"No operator serves {phone}")
+
+
 class Kind(models.TextChoices):
     CHARGE = "charge"
     REFUND = "refund"

@@ -27,6 +27,7 @@ class NewPayment(Schema):
     ]
     # How the simulated provider behaves with this payment.
     scenario: Scenario = Scenario.NORMAL
+    phone: Annotated[str, Field(pattern=r"^06\d{7}$")] = ""
 
 
 class EventOut(Schema):
@@ -40,6 +41,8 @@ class PaymentOut(Schema):
     currency: str = "XAF"
     reference: str
     scenario: str
+    provider: str
+    phone: str
     status: str
     created_at: datetime
 
@@ -75,7 +78,9 @@ def create_payment(
     merchant = merchant_of(request)
 
     def action() -> dict[str, Any]:
-        payment = service.create(merchant, new.amount, new.reference, new.scenario)
+        payment = service.create(
+            merchant, new.amount, new.reference, new.scenario, new.phone
+        )
         processing.start(payment)
         return PaymentOut.from_orm(payment).model_dump(mode="json")
 

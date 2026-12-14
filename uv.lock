@@ -313,6 +313,19 @@ wheels = [
 ]
 
 [[package]]
+name = "mbongo"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/93/42/15ad14ddb52dcf8121558605737d1cf147d67cad7b550b8e739be248a8ed/mbongo-0.2.0.tar.gz", hash = "sha256:84481fcaabd46636a3265075dedea03240e9ed71143f945dcf722a21cfb2c4d0", size = 66198, upload-time = "2026-12-09T13:27:04.096Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c2/5e/2fff176cc6bc253ad79c68f18235c2e5d7945ee3cbb3172f6a132b7df60d/mbongo-0.2.0-py3-none-any.whl", hash = "sha256:e8a306a1936f5634d9d026ac822c3bd7c6f893f7c0c17f954446b26f91189086", size = 49318, upload-time = "2026-12-09T13:27:02.823Z" },
+]
+
+[[package]]
 name = "mypy"
 version = "2.4.1"
 source = { registry = "https://pypi.org/simple" }
@@ -559,6 +572,7 @@ dependencies = [
     { name = "dj-database-url" },
     { name = "django" },
     { name = "django-ninja" },
+    { name = "mbongo" },
     { name = "psycopg", extra = ["binary"] },
     { name = "qstash" },
     { name = "tzdata" },
@@ -580,6 +594,7 @@ requires-dist = [
     { name = "dj-database-url", specifier = ">=3.1.2" },
     { name = "django", specifier = ">=5.2" },
     { name = "django-ninja", specifier = ">=1.8.0" },
+    { name = "mbongo", specifier = ">=0.2.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "qstash", specifier = ">=3.4.0" },
     { name = "tzdata", specifier = ">=2026.6" },

@@ -55,7 +55,7 @@ def _send(order: Order) -> None:
             reference_id=reference,
             callback_url=url,
         )
-    elif order.kind == Kind.REFUND:
+    elif order.kind in (Kind.REFUND, Kind.RETURN):
         disbursement().refund(
             order.amount,
             order.details["payment"],
@@ -68,7 +68,7 @@ def _send(order: Order) -> None:
 
 
 def _status(kind: str, reference: uuid.UUID) -> MtnStatus:
-    if kind == Kind.REFUND:
+    if kind in (Kind.REFUND, Kind.RETURN):
         return disbursement().get_status("refund", str(reference))
     return collection().get_status(str(reference))
 

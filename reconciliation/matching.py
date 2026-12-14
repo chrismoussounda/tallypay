@@ -92,6 +92,15 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
         .exclude(id__in=listed)
         .select_related("payment")
     ]
+    returned = Discrepancy.objects.filter(
+        action=Discrepancy.Action.RETURN,
+        status=Discrepancy.Status.RESOLVED,
+        resolved_at__gte=now - LOOKED_BACK,
+        reference__in=Payment.objects.filter(provider=Provider.MTN).values("id"),
+    ).exclude(id__in=listed)
+    if only is not None:
+        returned = returned.filter(id__in=only)
+    found += [(Kind.RETURN, back.id, back.amount, Provider.MTN) for back in returned]
     return [
         StatementLine(reference=reference, kind=kind, amount=amount, moved_at=now)
         for kind, reference, amount, provider in found

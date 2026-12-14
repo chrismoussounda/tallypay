@@ -13,9 +13,9 @@ from ledger.models import Account, Entry
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider import backends, client, simulator
+from provider import backends, client, mtn, simulator
 from provider.backends import Order
-from provider.models import Kind, Scenario
+from provider.models import Kind, Provider, Scenario
 from refunds import service as refunds
 from refunds.models import Refund
 from tasks import queue
@@ -153,8 +153,14 @@ def _return_money(found_id: uuid.UUID, attempt: int) -> None:
     found = Discrepancy.objects.get(id=found_id)
     if found.status != Status.RETURNING:
         return
-    order = Order(Kind.RETURN, found.id, found.amount, {"scenario": Scenario.NORMAL})
-    client.process("return_money", attempt, simulator.backend, order, settle_return)
+    paid = Payment.objects.filter(id=found.reference, provider=Provider.MTN).first()
+    if paid is None:
+        details = {"scenario": Scenario.NORMAL}
+        order = Order(Kind.RETURN, found.id, found.amount, details)
+        client.process("return_money", attempt, simulator.backend, order, settle_return)
+        return
+    order = Order(Kind.RETURN, found.id, found.amount, {"payment": str(paid.id)})
+    client.process("return_money", attempt, mtn.backend, order, settle_return)
 
 
 @backends.on_callback(Kind.RETURN)

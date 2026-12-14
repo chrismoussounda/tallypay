@@ -253,3 +253,24 @@ def test_a_refund_mtn_gave_back_matches(clock: Clock, momo: FakeMtn) -> None:
     momo.statuses[str(refund.id)] = "FAILED"
     matching.run()
     assert found() == []
+
+
+@pytest.mark.django_db
+def test_money_taken_after_a_failure_goes_back_through_mtn(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    payment = settled(clock, momo, "FAILED")
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    matching.run()
+    queue.run_due()
+    back = Discrepancy.objects.get()
+    assert momo.asked[-1]["refunds"] == str(payment.id)
+    assert momo.asked[-1]["reference_id"] == str(back.id)
+    assert momo.asked[-1]["amount"] == 10_000
+    momo.statuses[str(back.id)] = "SUCCESSFUL"
+    clock.run_until_quiet()
+    back.refresh_from_db()
+    assert back.status == "resolved"
+    clock.now += matching.STATEMENT_LAG + timedelta(minutes=1)
+    matching.run()
+    assert found() == ["after_failure"]

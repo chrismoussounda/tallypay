@@ -21,7 +21,6 @@ class NewRefund(Schema):
 
     amount: Annotated[StrictInt, Field(gt=0, le=10_000_000)]
     reason: Refund.Reason = Refund.Reason.REQUESTED
-    # How the simulated provider behaves with this refund.
     scenario: Scenario = Scenario.NORMAL
 
 

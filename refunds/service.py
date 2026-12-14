@@ -55,7 +55,7 @@ def create(
 ) -> Refund:
     """Sets the money aside at once. The fee of the payment is not given back."""
     payment = Payment.objects.select_related("merchant").get(id=payment_id)
-    demos.spend(payment.merchant, scenario)
+    demos.spend(payment.merchant)
     # Locked, so that refunds at the same time cannot add up to too much.
     merchant = (
         Merchant.objects.select_for_update(of=("self",))

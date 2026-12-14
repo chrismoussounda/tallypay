@@ -89,9 +89,9 @@ def test_the_last_step_is_operator_twos_once_a_fix_is_proposed(momo: FakeMtn) ->
 
 def test_the_scenario_of_the_first_step_is_picked_and_shown() -> None:
     client = visit()
-    page = client.get("/app/payments/new?scenario=wrong_amount").content.decode()
+    page = client.get("/app/payments/new?scenario=slow").content.decode()
     assert '<details class="more" open>' in page
-    radio = page.split('value="wrong_amount"', 1)[1].split(">", 1)[0]
+    radio = page.split('value="slow"', 1)[1].split(">", 1)[0]
     assert "checked" in radio
 
 

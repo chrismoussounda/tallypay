@@ -120,7 +120,7 @@ def test_mbongo_refusing_the_rule_still_charges(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    ("scenario", "code"), [(Scenario.ANSWER_LOST, 201), (Scenario.SILENT, 422)]
+    ("scenario", "code"), [(Scenario.ANSWER_LOST, 201), ("silent", 422)]
 )
 def test_the_api_takes_only_scenarios_an_operator_can_play(
     rules: FakeFaults, scenario: str, code: int

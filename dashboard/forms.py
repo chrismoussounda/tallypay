@@ -4,9 +4,7 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
-from merchants import demos
 from merchants.models import ApiKey
-from provider import faults
 from provider.models import Scenario
 from refunds.models import Refund
 
@@ -56,7 +54,7 @@ def _scenarios() -> list[tuple[str, Any]]:
 
 def _scenario() -> forms.ChoiceField:
     return forms.ChoiceField(
-        label=_("What the simulated provider does"),
+        label=_("What the operator does"),
         choices=_scenarios(),
         initial=Scenario.NORMAL,
         widget=forms.RadioSelect,
@@ -92,12 +90,6 @@ class Password(forms.Form):
 class Simulated(Once):
     scenario = _scenario()
 
-    def for_user(self, user: User) -> None:
-        field = self.fields["scenario"]
-        assert isinstance(field, forms.ChoiceField)  # noqa: S101
-        if user.demo_id:
-            field.choices = [c for c in _scenarios() if c[0] not in demos.NOT_HERE]
-
 
 class NewPayment(Simulated):
     amount = _amount()
@@ -113,12 +105,6 @@ class NewPayment(Simulated):
         widget=_text("061234567", inputmode="numeric", autocomplete="off"),
     )
     field_order = ("once", "amount", "reference", "phone", "scenario")
-
-    def clean(self) -> dict[str, Any] | None:
-        asked = super().clean()
-        if asked and asked.get("scenario") not in faults.PLAYED:
-            self.add_error("scenario", _("An operator cannot do this."))
-        return asked
 
 
 class NewRefund(Simulated):

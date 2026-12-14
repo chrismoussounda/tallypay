@@ -25,8 +25,6 @@ RULES: dict[str, Rule] = {
     Scenario.NO_CALLBACK: Rule("callback_never", on_callback=True),
 }
 
-PLAYED = {Scenario.NORMAL, *RULES}
-
 
 class Target(NamedTuple):
     operator: Wallet

@@ -1,7 +1,7 @@
 # TallyPay
 
 A payment ledger and webhook gateway: money is never lost, duplicated or created, even when the
-provider times out, answers twice or disagrees. All money and providers are simulated.
+operator times out, answers twice or disagrees. All money is simulated: MTN and Airtel are sandboxes.
 
 **[Try it](https://tallypay.chrismoussounda.com)** without an account, or read
 [how it was built](https://tallypay.chrismoussounda.com/about).
@@ -22,7 +22,7 @@ The role that owns the tables could still turn these rules off; the application 
 ```sh
 uv run python manage.py create_merchant "My shop"   # shows the API key, once
 
-curl localhost:8000/v1/payments -H "Authorization: Bearer $KEY" -H "Idempotency-Key: order-1"   -H "Content-Type: application/json" -d '{"amount": 10000, "reference": "order-1"}'
+curl localhost:8000/v1/payments -H "Authorization: Bearer $KEY" -H "Idempotency-Key: order-1"   -H "Content-Type: application/json" -d '{"amount": 10000, "reference": "order-1", "phone": "061234567"}'
 ```
 
 Every route is described at `/v1/docs`.
@@ -35,29 +35,23 @@ Every route is described at `/v1/docs`.
   `Retry-After` says how long to wait. Counted in one statement of Postgres.
 - **API keys are kept only as hashes,** and a merchant sees only its own payments.
 
-## The simulated provider
+## The operators
 
-The provider is another company's system, so it can fail in any way. Each payment picks a `scenario`:
+The phone number picks the payer's operator: MTN Mobile Money for `06`, Airtel Money for `04` and
+`05`. The payer approves the payment on their phone. MTN and Airtel are played by Mbongo, a sandbox
+of their APIs that can fail on purpose. Each payment picks a `scenario`:
 
-| Scenario | What the provider does |
+| Scenario | What the operator does |
 |---|---|
 | `normal` | Accepts, then calls back |
-| `decline` | Declines, then calls back |
 | `slow` | Takes a minute to decide |
 | `request_lost` | Never gets the first request |
-| `answer_lost` | Charges, but its answer is lost |
+| `answer_lost` | Gets the request, but its answer is lost |
 | `duplicate_callback` | Calls back three times |
 | `no_callback` | Never calls back |
-| `silent` | Moves the money, but never says so |
-| `late_success` | Declines, but moves the money anyway |
-| `wrong_amount` | Moves 500 francs too much |
-| `moved_twice` | Moves the money twice |
-| `not_in_statement` | Leaves it out of its statement |
 
-The last five only come out in reconciliation.
-
-- **Charged once.** The provider is asked with the payment's own id, so asking again charges nothing.
-- **Never forgotten.** The next look is written down before the provider is asked, so a crash cannot
+- **Charged once.** The operator is asked with the payment's own id, so asking again charges nothing.
+- **Never forgotten.** The next look is written down before the operator is asked, so a crash cannot
   lose a payment. Looks are further and further apart; after about 7 hours, the payment is
   left to reconciliation.
 - **Postgres keeps the work to do;** QStash only wakes the app when some is due.
@@ -91,11 +85,12 @@ the balance is refused. The 2% fee is not returned.
 
 ## Reconciliation
 
-Every day, the provider's statement is stored, then matched with the books.
+Every day, the status of each payment, refund and return is looked up at its operator and stored as
+the statement, then matched with the books.
 
-- **The statement settles** what the provider never answered.
-- **Money nobody expected** goes to a suspense account, so the books always say what the provider
-  holds. Money taken for a payment that had failed is given back at once.
+- **The statement settles** what the operator never answered.
+- **Money nobody expected** goes to a suspense account, so the books always say what the operators
+  hold. Money taken for a payment that had failed is given back at once.
 - **What is in the books but not in the statement** is called missing after an hour, as statements
   can be late.
 - **Two people** resolve the rest: one proposes, another approves. Each resolution that moves money is
@@ -144,7 +139,7 @@ passwords.
 - **Webhooks go only to a test server** of the app itself, which checks their signatures. The visitor
   can switch it off to see the retries.
 - **Operators of a demo** see its discrepancies only, and can compare the statement at once. Those of
-  shops do not see the demos. The one scenario that leads to no shop, money moved twice, is left out.
+  shops do not see the demos.
 
 ## The look
 

@@ -34,7 +34,7 @@ def create(
     *,
     phone: str,
 ) -> Payment:
-    demos.spend(merchant, scenario)
+    demos.spend(merchant)
     payment = Payment.objects.create(
         merchant=merchant,
         amount=amount,

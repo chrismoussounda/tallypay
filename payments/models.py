@@ -28,12 +28,7 @@ class Payment(models.Model):
         default=Scenario.NORMAL,
         db_default="normal",
     )
-    provider = models.CharField(
-        max_length=10,
-        choices=Provider,
-        default=Provider.SIMULATOR,
-        db_default="simulator",
-    )
+    provider = models.CharField(max_length=10, choices=Provider)
     phone = models.CharField(max_length=9, blank=True, db_default="")
     status = models.CharField(
         max_length=10, choices=Status, default=Status.PENDING, db_default="pending"

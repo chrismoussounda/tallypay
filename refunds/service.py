@@ -9,7 +9,7 @@ from ledger.models import Account, Entry
 from merchants import demos
 from merchants.models import Merchant
 from payments.models import Payment
-from provider.models import Scenario
+from provider.models import Provider, Scenario
 from webhooks import service as webhooks
 
 from .models import Refund
@@ -17,6 +17,10 @@ from .models import Refund
 
 class NotRefundable(Exception):
     """A payment that did not succeed."""
+
+
+class NoOperator(Exception):
+    pass
 
 
 class TooMuch(Exception):
@@ -60,6 +64,8 @@ def create(
     )
     if payment.status != Payment.Status.SUCCEEDED:
         raise NotRefundable
+    if payment.provider not in Provider.values:
+        raise NoOperator
     if amount > payment.amount - refunded(payment):
         raise TooMuch
     if amount > -books.balance(merchant.account):

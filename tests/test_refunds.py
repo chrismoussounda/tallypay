@@ -103,6 +103,15 @@ def test_only_what_succeeded_is_refunded(shop: Merchant) -> None:
         service.create(pending.id, 100)
 
 
+def test_a_payment_made_before_the_operators_is_not_refunded(shop: Merchant) -> None:
+    payment = payments.create(shop, 10_000, "order", phone=PHONE)
+    Payment.objects.filter(id=payment.id).update(provider="simulator")
+    payments.succeed(payment.id)
+    with pytest.raises(service.NoOperator):
+        service.create(payment.id, 100)
+    assert not Refund.objects.filter(payment=payment).exists()
+
+
 @pytest.mark.parametrize("amount", [0, -5])
 def test_a_refund_of_nothing_is_refused(shop: Merchant, amount: int) -> None:
     payment = paid(shop)

@@ -15,7 +15,7 @@ from payments import service as payments
 from payments.models import Payment
 from provider import backends, client, operators
 from provider.backends import Order
-from provider.models import Kind
+from provider.models import Kind, Provider
 from refunds import service as refunds
 from refunds.models import Refund
 from tasks import queue
@@ -37,8 +37,11 @@ def allowed(found: Discrepancy) -> set[str]:
         return {Action.FAIL}
     if found.booking is None or found.amount < 0:
         return {Action.WRITE_OFF}
-    known = Payment.objects.filter(id=found.reference).exists()
-    return {Action.WRITE_OFF} | ({Action.RETURN, Action.CREDIT} if known else set())
+    paid = Payment.objects.filter(id=found.reference).first()
+    if paid is None:
+        return {Action.WRITE_OFF}
+    operated = paid.provider in Provider.values
+    return {Action.WRITE_OFF, Action.CREDIT} | ({Action.RETURN} if operated else set())
 
 
 def references_of(merchant: Merchant) -> set[uuid.UUID]:

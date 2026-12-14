@@ -15,7 +15,7 @@ from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
 from provider import operators
-from provider.models import Kind
+from provider.models import Kind, Provider
 from refunds import service as refunds
 from refunds.models import Refund
 
@@ -69,12 +69,13 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
     if only is not None:
         asked &= Q(id__in=only)
     listed = StatementLine.objects.values("reference")
+    operated = Payment.objects.filter(provider__in=Provider.values)
     found = [
         (Kind.CHARGE, payment.id, payment.amount, payment.provider)
-        for payment in Payment.objects.filter(asked).exclude(id__in=listed)
+        for payment in operated.filter(asked).exclude(id__in=listed)
     ] + [
         (Kind.REFUND, refund.id, refund.amount, refund.payment.provider)
-        for refund in Refund.objects.filter(asked)
+        for refund in Refund.objects.filter(asked, payment__in=operated)
         .exclude(id__in=listed)
         .select_related("payment")
     ]
@@ -82,7 +83,7 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
         action=Discrepancy.Action.RETURN,
         status=Discrepancy.Status.RESOLVED,
         resolved_at__gte=now - LOOKED_BACK,
-        reference__in=Payment.objects.values("id"),
+        reference__in=operated.values("id"),
     ).exclude(id__in=listed)
     if only is not None:
         returned = returned.filter(id__in=only)

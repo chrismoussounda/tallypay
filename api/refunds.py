@@ -38,6 +38,7 @@ class RefundOut(Schema):
 
 REFUSALS: dict[type[Exception], str] = {
     service.NotRefundable: "Only a payment that succeeded can be refunded.",
+    service.NoOperator: "No operator can refund a payment made before MTN and Airtel.",
     service.TooMuch: "That is more than is left of the payment.",
     service.NotEnough: "That is more than your balance.",
 }

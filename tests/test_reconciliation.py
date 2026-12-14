@@ -473,6 +473,21 @@ def test_runs_at_the_same_time_report_once(
     check_books()
 
 
+def test_payments_made_before_the_operators_are_never_looked_up(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    stuck = payments.create(shop, 10_000, "order", phone=PHONE)
+    paid = payments.create(shop, 10_000, "order", phone=PHONE)
+    Payment.objects.update(provider="simulator")
+    payments.succeed(paid.id)
+    stated(paid.id, 10_500)
+    go(clock)
+    assert not momo.asked
+    found = {d.reference: d for d in Discrepancy.objects.all()}
+    assert found[stuck.id].kind == "stuck"
+    assert resolving.allowed(found[paid.id]) == {"credit", "write_off"}
+
+
 def test_a_line_that_cannot_be_matched_does_not_stop_the_others(
     shop: Merchant, clock: Clock
 ) -> None:

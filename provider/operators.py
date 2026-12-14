@@ -1,9 +1,8 @@
-from . import airtel, mtn, simulator
+from . import airtel, mtn
 from .backends import Backend
 from .models import Provider
 
 BACKENDS: dict[Provider, Backend] = {
-    Provider.SIMULATOR: simulator.backend,
     Provider.MTN: mtn.backend,
     Provider.AIRTEL: airtel.backend,
 }

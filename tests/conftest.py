@@ -14,8 +14,6 @@ TABLES = [
     "webhooks_event",
     "webhooks_endpoint",
     "tasks_task",
-    "provider_request",
-    "provider_charge",
     "idempotency_idempotencyrecord",
     "reconciliation_discrepancy",
     "reconciliation_statementline",

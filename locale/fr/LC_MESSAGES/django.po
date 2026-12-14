@@ -694,6 +694,9 @@ msgstr "Toujours en attente, et pas dans le relevé"
 msgid "Only a payment that succeeded can be refunded."
 msgstr "Seul un paiement réussi peut être remboursé."
 
+msgid "No operator can refund a payment made before MTN and Airtel."
+msgstr "Aucun opérateur ne peut rembourser un paiement fait avant MTN et Airtel."
+
 msgid "That is more than is left of the payment."
 msgstr "C’est plus que ce qu’il reste à rembourser."
 

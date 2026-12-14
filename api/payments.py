@@ -6,11 +6,12 @@ from django.db.models import Q
 from django.http import HttpRequest, HttpResponse
 from ninja import Header, Query, Schema, Status
 from ninja.errors import HttpError
-from pydantic import ConfigDict, Field, StrictInt
+from pydantic import ConfigDict, Field, StrictInt, model_validator
 
 from idempotency.service import once
 from payments import processing, service
 from payments.models import Payment
+from provider import faults
 from provider.models import Scenario
 from refunds import service as refunds
 
@@ -28,6 +29,12 @@ class NewPayment(Schema):
     # How the simulated provider behaves with this payment.
     scenario: Scenario = Scenario.NORMAL
     phone: Annotated[str, Field(pattern=r"^0[456]\d{7}$")] = ""
+
+    @model_validator(mode="after")
+    def operators_play_their_scenarios(self) -> "NewPayment":
+        if self.phone and self.scenario not in faults.PLAYED:
+            raise ValueError(f"An operator cannot play {self.scenario}")
+        return self
 
 
 class EventOut(Schema):

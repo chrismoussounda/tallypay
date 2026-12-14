@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from provider import backends, client, operators
+from provider import backends, client, faults, operators
 from provider.backends import Order
 from provider.models import Kind
 from tasks import queue
@@ -27,6 +27,8 @@ def _process(payment_id: uuid.UUID, attempt: int) -> None:
     # The payment's own id, so asking twice never charges twice.
     details = {"scenario": payment.scenario, "phone": payment.phone}
     order = Order(Kind.CHARGE, payment.id, payment.amount, details)
+    if attempt == 1:
+        faults.arrange(payment.provider, payment.phone, payment.scenario)
     backend = operators.backend(payment.provider)
     client.process("process_payment", attempt, backend, order, settle)
 

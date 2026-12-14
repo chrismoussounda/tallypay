@@ -142,7 +142,7 @@ def test_an_unknown_kind_of_callback_is_not_found(momo: FakeMtn) -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(("phone", "code"), [("061234567", 201), ("051234567", 422)])
+@pytest.mark.parametrize(("phone", "code"), [("061234567", 201), ("071234567", 422)])
 def test_the_api_takes_an_mtn_number(phone: str, code: int) -> None:
     merchant = keys.create_merchant("Shop")
     answer = Client().post(

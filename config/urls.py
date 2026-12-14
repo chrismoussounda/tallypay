@@ -25,6 +25,7 @@ urlpatterns = [
         provider_views.mtn_callback,
         name="mtn-callback",
     ),
+    path("callbacks/airtel", provider_views.airtel_callback, name="airtel-callback"),
     path("healthz", views.health, name="health"),
     path("last-wakeup", views.last_wakeup, name="last-wakeup"),
     path("internal/cron", task_views.cron, name="cron"),

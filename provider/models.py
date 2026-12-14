@@ -35,11 +35,14 @@ class Scenario(models.TextChoices):
 class Provider(models.TextChoices):
     SIMULATOR = "simulator"
     MTN = "mtn", "MTN"
+    AIRTEL = "airtel"
 
 
 def operator_of(phone: str) -> Provider:
     if phone.startswith("06"):
         return Provider.MTN
+    if phone.startswith(("04", "05")):
+        return Provider.AIRTEL
     raise ValueError(f"No operator serves {phone}")
 
 

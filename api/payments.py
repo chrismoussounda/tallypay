@@ -27,7 +27,7 @@ class NewPayment(Schema):
     ]
     # How the simulated provider behaves with this payment.
     scenario: Scenario = Scenario.NORMAL
-    phone: Annotated[str, Field(pattern=r"^06\d{7}$")] = ""
+    phone: Annotated[str, Field(pattern=r"^0[456]\d{7}$")] = ""
 
 
 class EventOut(Schema):

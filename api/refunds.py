@@ -40,6 +40,7 @@ REFUSALS: dict[type[Exception], str] = {
     service.NotRefundable: "Only a payment that succeeded can be refunded.",
     service.TooMuch: "That is more than is left of the payment.",
     service.NotEnough: "That is more than your balance.",
+    service.NoOperatorRefund: "Airtel payments cannot be refunded yet.",
 }
 
 

@@ -13,7 +13,7 @@ from ledger.models import Entry
 from merchants import keys
 from payments import processing, service
 from payments.models import Payment
-from provider import client, simulator
+from provider import backends, client, simulator
 from provider.models import Charge, Request, Scenario
 from tasks import queue
 from tasks.models import Task
@@ -77,7 +77,7 @@ def test_a_lost_answer_is_not_asked_for_again_once_the_provider_knows(
     clock: Clock,
 ) -> None:
     payment = pay(Scenario.ANSWER_LOST)
-    with pytest.raises(simulator.NoAnswer):
+    with pytest.raises(backends.NoAnswer):
         simulator.charge(payment.id, payment.amount, payment.scenario)
     clock.run_until_quiet()
     assert Request.objects.count() == 1
@@ -89,7 +89,7 @@ def test_a_provider_that_never_answers_leaves_the_payment_pending(
 ) -> None:
     def silent(*args: Any) -> None:
         Request.objects.create(reference=args[0])
-        raise simulator.NoAnswer
+        raise backends.NoAnswer
 
     monkeypatch.setattr(simulator, "charge", silent)
     payment = pay(Scenario.NORMAL)

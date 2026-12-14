@@ -3,9 +3,9 @@
 import logging
 import uuid
 from datetime import timedelta
-from functools import partial
 
-from provider import client, simulator
+from provider import backends, client, simulator
+from provider.backends import Order
 from provider.models import Kind
 from tasks import queue
 
@@ -25,15 +25,13 @@ def _process(payment_id: uuid.UUID, attempt: int) -> None:
     if payment.status != Payment.Status.PENDING:
         return
     # The payment's own id, so asking twice never charges twice.
-    ask = partial(_charge, payment)
-    client.process("process_payment", payment_id, attempt, ask, settle)
+    order = Order(
+        Kind.CHARGE, payment.id, payment.amount, {"scenario": payment.scenario}
+    )
+    client.process("process_payment", attempt, simulator.backend, order, settle)
 
 
-def _charge(payment: Payment) -> None:
-    simulator.charge(payment.id, payment.amount, payment.scenario)
-
-
-@simulator.on_callback(Kind.CHARGE)
+@backends.on_callback(Kind.CHARGE)
 def settle(payment_id: uuid.UUID, paid: bool) -> None:
     try:
         (service.succeed if paid else service.fail)(payment_id)

@@ -2,7 +2,6 @@
 
 import uuid
 from datetime import timedelta
-from functools import partial
 
 from django.db import transaction
 from django.db.models import Q, QuerySet
@@ -14,7 +13,8 @@ from ledger.models import Account, Entry
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider import client, simulator
+from provider import backends, client, simulator
+from provider.backends import Order
 from provider.models import Kind, Scenario
 from refunds import service as refunds
 from refunds.models import Refund
@@ -153,13 +153,11 @@ def _return_money(found_id: uuid.UUID, attempt: int) -> None:
     found = Discrepancy.objects.get(id=found_id)
     if found.status != Status.RETURNING:
         return
-    ask = partial(
-        simulator.charge, found.id, found.amount, Scenario.NORMAL, Kind.RETURN
-    )
-    client.process("return_money", found_id, attempt, ask, settle_return)
+    order = Order(Kind.RETURN, found.id, found.amount, {"scenario": Scenario.NORMAL})
+    client.process("return_money", attempt, simulator.backend, order, settle_return)
 
 
-@simulator.on_callback(Kind.RETURN)
+@backends.on_callback(Kind.RETURN)
 @transaction.atomic
 def settle_return(found_id: uuid.UUID, paid: bool) -> None:
     found = Discrepancy.objects.select_for_update().get(id=found_id)

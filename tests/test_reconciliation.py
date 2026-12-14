@@ -19,7 +19,7 @@ from merchants.models import Merchant
 from payments import processing
 from payments import service as payments
 from payments.models import Payment
-from provider import simulator
+from provider import backends, simulator
 from provider.models import Charge, Kind, Scenario
 from reconciliation import matching, resolving
 from reconciliation.models import Discrepancy, StatementLine
@@ -234,7 +234,7 @@ def test_a_payment_the_provider_never_got_is_stuck_then_failed(
     shop: Merchant, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def silent(*args: Any) -> None:
-        raise simulator.NoAnswer
+        raise backends.NoAnswer
 
     payment = pay(shop)
     with monkeypatch.context() as patch:

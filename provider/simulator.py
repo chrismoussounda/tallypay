@@ -5,7 +5,7 @@ charge, asks how a charge went, and receives its callbacks.
 """
 
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -14,6 +14,8 @@ from django.utils import timezone
 
 from tasks import queue
 
+from . import backends
+from .backends import NoAnswer, Order
 from .models import Charge, Kind, Request, Scenario
 
 DECIDES_AFTER = timedelta(seconds=3)
@@ -25,20 +27,19 @@ CALLBACKS = {
 }
 TOO_MUCH = 500
 
-Callback = Callable[[uuid.UUID, bool], None]
-_callbacks: dict[str, Callback] = {}
+
+class Simulator:
+    def ask(self, order: Order) -> None:
+        charge(order.reference, order.amount, order.details["scenario"], order.kind)
+
+    def outcome(self, kind: str, reference: uuid.UUID) -> bool | None:
+        return outcome(reference)
+
+    def knows(self, kind: str, reference: uuid.UUID) -> bool:
+        return knows(reference)
 
 
-class NoAnswer(Exception):
-    """Nothing came back, so the charge may or may not exist."""
-
-
-def on_callback(kind: str) -> Callable[[Callback], Callback]:
-    def register(callback: Callback) -> Callback:
-        _callbacks[kind] = callback
-        return callback
-
-    return register
+backend = Simulator()
 
 
 def charge(
@@ -122,4 +123,4 @@ def _call_back(reference: uuid.UUID, attempt: int) -> None:
         queue.add("provider_callback", reference, timedelta(seconds=2), attempt + 1)
         return
     kind = Charge.objects.get(reference=reference).kind
-    _callbacks[kind](reference, paid)
+    backends.called_back(kind, reference, paid)

@@ -8,7 +8,7 @@ from datetime import timedelta
 from tasks import queue
 from tasks.models import Task
 
-from . import simulator
+from .backends import Backend, NoAnswer, Order
 
 log = logging.getLogger(__name__)
 
@@ -18,23 +18,24 @@ RETRIES = [timedelta(seconds=seconds) for seconds in (10, 30, 120, 600, 3600, 6 
 
 def process(
     task: str,
-    subject: uuid.UUID,
     attempt: int,
-    ask: Callable[[], None],
+    backend: Backend,
+    order: Order,
     settle: Callable[[uuid.UUID, bool], None],
 ) -> None:
     """One try to have something done by the provider, and to learn how it went."""
+    subject = order.reference
     # Before asking, so that a crash while asking cannot lose it.
     if attempt <= len(RETRIES):
         _look_again(task, subject, attempt)
     else:
         log.warning("%s %s is left to reconciliation", task, subject)
-    if not simulator.knows(subject):
+    if not backend.knows(order.kind, subject):
         try:
-            ask()
-        except simulator.NoAnswer:
+            backend.ask(order)
+        except NoAnswer:
             return
-    paid = simulator.outcome(subject)
+    paid = backend.outcome(order.kind, subject)
     if paid is not None:
         settle(subject, paid)
 

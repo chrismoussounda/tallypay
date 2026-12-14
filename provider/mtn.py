@@ -6,10 +6,12 @@ from django.conf import settings
 from mbongo import (
     Mtn,
     MtnCollection,
+    MtnDisbursement,
     MtnDuplicateError,
     MtnError,
     MtnKeys,
     MtnNoAnswerError,
+    MtnStatus,
 )
 
 from .backends import NoAnswer, Order
@@ -28,41 +30,71 @@ def collection() -> MtnCollection:
     return Mtn("mock", base_url=settings.MBONGO_URL, collection=keys).collection
 
 
+@cache
+def disbursement() -> MtnDisbursement:
+    keys = MtnKeys(
+        settings.MTN_DISBURSEMENT_SUBSCRIPTION_KEY,
+        settings.MTN_DISBURSEMENT_API_USER,
+        settings.MTN_DISBURSEMENT_API_KEY,
+    )
+    return Mtn("mock", base_url=settings.MBONGO_URL, disbursement=keys).disbursement
+
+
 def callback_url(kind: str, reference: uuid.UUID) -> str:
     return f"{settings.PUBLIC_URL}/callbacks/mtn/{kind}/{reference}"
 
 
+def _send(order: Order) -> None:
+    reference = str(order.reference)
+    url = callback_url(order.kind, order.reference)
+    if order.kind == Kind.CHARGE:
+        collection().request_to_pay(
+            order.amount,
+            f"242{order.details['phone']}",
+            reference,
+            reference_id=reference,
+            callback_url=url,
+        )
+    elif order.kind == Kind.REFUND:
+        disbursement().refund(
+            order.amount,
+            order.details["payment"],
+            reference,
+            reference_id=reference,
+            callback_url=url,
+        )
+    else:
+        raise ValueError(f"MTN does not take {order.kind}")
+
+
+def _status(kind: str, reference: uuid.UUID) -> MtnStatus:
+    if kind == Kind.REFUND:
+        return disbursement().get_status("refund", str(reference))
+    return collection().get_status(str(reference))
+
+
 class MtnBackend:
     def ask(self, order: Order) -> None:
-        if order.kind != Kind.CHARGE:
-            raise ValueError(f"MTN does not take {order.kind} yet")
-        reference = str(order.reference)
         try:
-            collection().request_to_pay(
-                order.amount,
-                f"242{order.details['phone']}",
-                reference,
-                reference_id=reference,
-                callback_url=callback_url(order.kind, order.reference),
-            )
+            _send(order)
         except MtnDuplicateError:
             return
         except MtnNoAnswerError as error:
             raise NoAnswer from error
         except MtnError as error:
-            log.warning("MTN refused %s: %s", reference, error)
+            log.warning("MTN refused %s: %s", order.reference, error)
             raise NoAnswer from error
 
     def outcome(self, kind: str, reference: uuid.UUID) -> bool | None:
         try:
-            status = collection().get_status(str(reference)).status
+            status = _status(kind, reference).status
         except (MtnError, MtnNoAnswerError):
             return None
         return FINAL.get(status)
 
     def knows(self, kind: str, reference: uuid.UUID) -> bool:
         try:
-            collection().get_status(str(reference))
+            _status(kind, reference)
         except (MtnError, MtnNoAnswerError):
             return False
         return True

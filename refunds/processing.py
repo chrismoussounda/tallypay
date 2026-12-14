@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from provider import backends, client, simulator
+from provider import backends, client, operators
 from provider.backends import Order
 from provider.models import Kind
 from tasks import queue
@@ -24,8 +24,10 @@ def _process(refund_id: uuid.UUID, attempt: int) -> None:
     refund = Refund.objects.get(id=refund_id)
     if refund.status != Refund.Status.PENDING:
         return
-    order = Order(Kind.REFUND, refund.id, refund.amount, {"scenario": refund.scenario})
-    client.process("process_refund", attempt, simulator.backend, order, settle)
+    details = {"scenario": refund.scenario, "payment": str(refund.payment_id)}
+    order = Order(Kind.REFUND, refund.id, refund.amount, details)
+    backend = operators.backend(refund.payment.provider)
+    client.process("process_refund", attempt, backend, order, settle)
 
 
 @backends.on_callback(Kind.REFUND)

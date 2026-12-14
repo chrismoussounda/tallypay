@@ -12,12 +12,14 @@ from merchants import keys
 from payments import processing, service
 from payments.models import Payment
 from provider import mtn
+from refunds import processing as refund_processing
+from refunds import service as refunds
 from tasks import queue
 
 from .clock import Clock
 
 
-class FakeCollection:
+class FakeMtn:
     def __init__(self) -> None:
         self.asked: list[dict[str, Any]] = []
         self.statuses: dict[str, str] = {}
@@ -26,8 +28,14 @@ class FakeCollection:
     def request_to_pay(
         self, amount: int, phone: str, external_id: str, **options: Any
     ) -> str:
-        reference = options["reference_id"]
-        self.asked.append({"amount": amount, "phone": phone} | options)
+        return self._take({"amount": amount, "phone": phone} | options)
+
+    def refund(self, amount: int, paid: str, external_id: str, **options: Any) -> str:
+        return self._take({"amount": amount, "refunds": paid} | options)
+
+    def _take(self, asked: dict[str, Any]) -> str:
+        reference = asked["reference_id"]
+        self.asked.append(asked)
         if reference in self.statuses:
             raise MtnDuplicateError(Answer(409, {}, ""), "request to pay")
         self.statuses[reference] = "PENDING"
@@ -36,7 +44,8 @@ class FakeCollection:
             raise MtnNoAnswerError(reference)
         return str(reference)
 
-    def get_status(self, reference_id: str) -> MtnStatus:
+    def get_status(self, *path: str) -> MtnStatus:
+        reference_id = path[-1]
         if reference_id not in self.statuses:
             raise MtnError(Answer(404, {}, ""), "request to pay status")
         status: Any = self.statuses[reference_id]
@@ -44,9 +53,10 @@ class FakeCollection:
 
 
 @pytest.fixture
-def momo(monkeypatch: pytest.MonkeyPatch) -> FakeCollection:
-    fake = FakeCollection()
+def momo(monkeypatch: pytest.MonkeyPatch) -> FakeMtn:
+    fake = FakeMtn()
     monkeypatch.setattr(mtn, "collection", lambda: fake)
+    monkeypatch.setattr(mtn, "disbursement", lambda: fake)
     return fake
 
 
@@ -69,7 +79,7 @@ def pay() -> Payment:
     ("answer", "status"), [("SUCCESSFUL", "succeeded"), ("FAILED", "failed")]
 )
 def test_mtn_settles_the_payment_it_was_asked_for(
-    clock: Clock, momo: FakeCollection, answer: str, status: str
+    clock: Clock, momo: FakeMtn, answer: str, status: str
 ) -> None:
     payment = pay()
     queue.run_due()
@@ -85,9 +95,7 @@ def test_mtn_settles_the_payment_it_was_asked_for(
 
 
 @pytest.mark.django_db
-def test_a_payment_mtn_never_settles_stays_pending(
-    clock: Clock, momo: FakeCollection
-) -> None:
+def test_a_payment_mtn_never_settles_stays_pending(clock: Clock, momo: FakeMtn) -> None:
     payment = pay()
     clock.run_until_quiet()
     payment.refresh_from_db()
@@ -97,7 +105,7 @@ def test_a_payment_mtn_never_settles_stays_pending(
 
 @pytest.mark.django_db
 def test_a_lost_answer_is_asked_again_under_the_same_reference(
-    clock: Clock, momo: FakeCollection
+    clock: Clock, momo: FakeMtn
 ) -> None:
     momo.silent = 1
     payment = pay()
@@ -111,7 +119,7 @@ def test_a_lost_answer_is_asked_again_under_the_same_reference(
 
 @pytest.mark.django_db
 def test_the_callback_settles_from_the_status_and_not_from_its_body(
-    clock: Clock, momo: FakeCollection
+    clock: Clock, momo: FakeMtn
 ) -> None:
     payment = pay()
     queue.run_due()
@@ -127,7 +135,7 @@ def test_the_callback_settles_from_the_status_and_not_from_its_body(
 
 
 @pytest.mark.django_db
-def test_an_unknown_kind_of_callback_is_not_found(momo: FakeCollection) -> None:
+def test_an_unknown_kind_of_callback_is_not_found(momo: FakeMtn) -> None:
     payment = pay()
     answer = Client().post(f"/callbacks/mtn/payout/{payment.id}")
     assert answer.status_code == 404
@@ -150,3 +158,26 @@ def test_the_api_takes_an_mtn_number(phone: str, code: int) -> None:
     if code == 201:
         assert answer.json()["provider"] == "mtn"
         assert answer.json()["phone"] == phone
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("answer", "status"), [("SUCCESSFUL", "succeeded"), ("FAILED", "failed")]
+)
+def test_mtn_gives_back_a_refund_of_its_payment(
+    clock: Clock, momo: FakeMtn, answer: str, status: str
+) -> None:
+    payment = pay()
+    queue.run_due()
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    clock.run_until_quiet()
+    refund = refunds.create(payment.id, 4_000)
+    refund_processing.start(refund)
+    queue.run_due()
+    assert momo.asked[-1]["refunds"] == str(payment.id)
+    assert momo.asked[-1]["reference_id"] == str(refund.id)
+    momo.statuses[str(refund.id)] = answer
+    clock.run_until_quiet()
+    refund.refresh_from_db()
+    assert refund.status == status
+    assert len(momo.asked) == 2

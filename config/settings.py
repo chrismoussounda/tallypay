@@ -135,6 +135,11 @@ MBONGO_URL = os.environ.get("MBONGO_URL", "http://localhost:8080")
 MTN_SUBSCRIPTION_KEY = os.environ.get("MTN_SUBSCRIPTION_KEY", "")
 MTN_API_USER = os.environ.get("MTN_API_USER", "")
 MTN_API_KEY = os.environ.get("MTN_API_KEY", "")
+MTN_DISBURSEMENT_SUBSCRIPTION_KEY = os.environ.get(
+    "MTN_DISBURSEMENT_SUBSCRIPTION_KEY", ""
+)
+MTN_DISBURSEMENT_API_USER = os.environ.get("MTN_DISBURSEMENT_API_USER", "")
+MTN_DISBURSEMENT_API_KEY = os.environ.get("MTN_DISBURSEMENT_API_KEY", "")
 
 # Lets webhooks reach a server on this computer.
 WEBHOOKS_ALLOW_LOCAL = not ON_VERCEL

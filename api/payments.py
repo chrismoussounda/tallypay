@@ -28,11 +28,11 @@ class NewPayment(Schema):
     ]
     # How the simulated provider behaves with this payment.
     scenario: Scenario = Scenario.NORMAL
-    phone: Annotated[str, Field(pattern=r"^0[456]\d{7}$")] = ""
+    phone: Annotated[str, Field(pattern=r"^0[456]\d{7}$")]
 
     @model_validator(mode="after")
     def operators_play_their_scenarios(self) -> "NewPayment":
-        if self.phone and self.scenario not in faults.PLAYED:
+        if self.scenario not in faults.PLAYED:
             raise ValueError(f"An operator cannot play {self.scenario}")
         return self
 
@@ -86,7 +86,7 @@ def create_payment(
 
     def action() -> dict[str, Any]:
         payment = service.create(
-            merchant, new.amount, new.reference, new.scenario, new.phone
+            merchant, new.amount, new.reference, new.scenario, phone=new.phone
         )
         processing.start(payment)
         return PaymentOut.from_orm(payment).model_dump(mode="json")

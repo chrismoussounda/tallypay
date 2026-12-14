@@ -9,15 +9,19 @@ from refunds import service
 from refunds.models import Refund
 from tasks.models import Task
 
+from .operators import PHONE
+
 
 class Shop:
     def __init__(self) -> None:
         self.merchant = keys.create_merchant("Shop")
         self.headers = {"Authorization": f"Bearer {keys.issue(self.merchant)}"}
         # So that the fees of the others do not matter.
-        payments.succeed(payments.create(self.merchant, 100_000, "float").id)
+        payments.succeed(
+            payments.create(self.merchant, 100_000, "float", phone=PHONE).id
+        )
         self.payment = payments.succeed(
-            payments.create(self.merchant, 10_000, "order").id
+            payments.create(self.merchant, 10_000, "order", phone=PHONE).id
         )
 
     def refund(self, body: Any, key: str = "k", payment: Any = None) -> Any:
@@ -60,7 +64,9 @@ def test_a_retry_refunds_once(shop: Shop) -> None:
 
 def test_the_same_key_for_another_payment_is_refused(shop: Shop) -> None:
     shop.refund({"amount": 4_000})
-    other = payments.succeed(payments.create(shop.merchant, 10_000, "o").id)
+    other = payments.succeed(
+        payments.create(shop.merchant, 10_000, "o", phone=PHONE).id
+    )
     refused = shop.refund({"amount": 4_000}, payment=other.id)
     assert refused.json()["code"] == "idempotency_key_reused"
 
@@ -72,7 +78,7 @@ def test_what_cannot_be_refunded_is_refused_and_the_key_still_works(
     assert refused.status_code == 409
     assert "left of the payment" in refused.json()["message"]
     assert shop.refund({"amount": 10_000}).status_code == 201
-    pending = payments.create(shop.merchant, 100, "o")
+    pending = payments.create(shop.merchant, 100, "o", phone=PHONE)
     assert shop.refund({"amount": 1}, "p", pending.id).status_code == 409
     for payment in shop.merchant.payments.filter(reference="float"):
         # 98,000 of it is owed, less what the first refund took.

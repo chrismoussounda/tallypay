@@ -885,8 +885,8 @@ msgstr[1] "%(n)s paiements attendent le prestataire."
 msgid "An example"
 msgstr "Un exemple"
 
-msgid "As the shop, create a payment where the provider moves 500 francs too much."
-msgstr "Côté boutique, créez un paiement où le prestataire prélève 500 francs de trop."
+msgid "As the shop, create a payment and approve it on the payer's phone."
+msgstr "Côté boutique, créez un paiement et approuvez-le sur le téléphone du payeur."
 
 msgid "Become operator 1, and compare the statement with the books."
 msgstr "Devenez l’opérateur 1 et comparez le relevé aux comptes."
@@ -1100,8 +1100,8 @@ msgid "Every payment is split in two columns that must match: what the provider 
 msgstr "Chaque paiement est réparti en deux colonnes qui doivent s’équilibrer : d’un côté ce que détient le prestataire, de l’autre les frais et ce qui est dû à la boutique."
 
 
-msgid "Payer's phone, MTN or Airtel (optional)"
-msgstr "Téléphone du payeur, MTN ou Airtel (facultatif)"
+msgid "Payer's phone, MTN or Airtel"
+msgstr "Téléphone du payeur, MTN ou Airtel"
 
 msgid "Payer's phone"
 msgstr "Téléphone du payeur"

@@ -14,8 +14,8 @@ from ledger.models import Account, Entry
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider import operators, simulator
-from provider.models import Kind, Provider
+from provider import operators
+from provider.models import Kind
 from refunds import service as refunds
 from refunds.models import Refund
 
@@ -58,19 +58,7 @@ def run(demo: Merchant | None = None) -> int:
 
 
 def _import(only: Collection[uuid.UUID] | None) -> None:
-    StatementLine.objects.bulk_create(
-        [
-            StatementLine(
-                reference=moved.reference,
-                kind=moved.kind,
-                amount=moved.amount,
-                moved_at=moved.at,
-            )
-            for moved in simulator.statement(only)
-        ]
-        + _looked_up(only),
-        ignore_conflicts=True,
-    )
+    StatementLine.objects.bulk_create(_looked_up(only), ignore_conflicts=True)
 
 
 def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
@@ -81,14 +69,12 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
     if only is not None:
         asked &= Q(id__in=only)
     listed = StatementLine.objects.values("reference")
-    operated = ~Q(provider=Provider.SIMULATOR)
     found = [
         (Kind.CHARGE, payment.id, payment.amount, payment.provider)
-        for payment in Payment.objects.filter(asked, operated).exclude(id__in=listed)
+        for payment in Payment.objects.filter(asked).exclude(id__in=listed)
     ] + [
         (Kind.REFUND, refund.id, refund.amount, refund.payment.provider)
         for refund in Refund.objects.filter(asked)
-        .exclude(payment__provider=Provider.SIMULATOR)
         .exclude(id__in=listed)
         .select_related("payment")
     ]
@@ -96,7 +82,7 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
         action=Discrepancy.Action.RETURN,
         status=Discrepancy.Status.RESOLVED,
         resolved_at__gte=now - LOOKED_BACK,
-        reference__in=Payment.objects.filter(operated).values("id"),
+        reference__in=Payment.objects.values("id"),
     ).exclude(id__in=listed)
     if only is not None:
         returned = returned.filter(id__in=only)

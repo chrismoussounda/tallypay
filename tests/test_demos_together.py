@@ -11,6 +11,7 @@ from payments import service as payments
 from refunds import service as refunds
 
 from .conftest import Together
+from .operators import PHONE
 
 
 def test_opened_at_the_same_time_no_more_than_allowed(
@@ -28,7 +29,7 @@ def test_at_the_same_time_no_more_than_allowed(
     monkeypatch.setattr(Demo, "MOST", 2)
     monkeypatch.setattr(opening, "SAMPLE", [])
     merchant = opening.open_one("a").merchant
-    outcomes = together(6, lambda: payments.create(merchant, 1, "x"))
+    outcomes = together(6, lambda: payments.create(merchant, 1, "x", phone=PHONE))
     assert sum(isinstance(o, demos.UsedUp) for o in outcomes) == 4
     assert merchant.payments.count() == 2
 
@@ -43,7 +44,7 @@ def test_a_payment_and_a_refund_at_the_same_time_do_not_block_each_other(
     def act() -> None:
         with transaction.atomic():
             if next(turns):
-                payments.create(merchant, 1, "x")
+                payments.create(merchant, 1, "x", phone=PHONE)
                 # So that the refund has asked for its locks meanwhile.
                 time.sleep(0.5)
             else:

@@ -11,7 +11,6 @@ from merchants import keys
 from merchants.models import Merchant
 from payments import processing
 from payments import service as payments
-from provider.models import Scenario
 from tasks import queue
 from tasks.models import Task
 from webhooks import sender, service, signing
@@ -19,6 +18,7 @@ from webhooks.models import Delivery, Event, Try
 
 from .clock import Clock
 from .conftest import Together
+from .operators import PHONE, FakeMtn
 from .receiver import Receiver
 
 
@@ -47,15 +47,22 @@ def emit(shop: Merchant) -> Delivery:
 
 
 @pytest.mark.parametrize(
-    ("scenario", "kind"),
-    [(Scenario.NORMAL, "payment.succeeded"), (Scenario.DECLINE, "payment.failed")],
+    ("answer", "kind"),
+    [("SUCCESSFUL", "payment.succeeded"), ("FAILED", "payment.failed")],
 )
 def test_the_merchant_is_told_once_when_a_payment_is_settled(
-    shop: Merchant, server: Receiver, clock: Clock, scenario: str, kind: str
+    shop: Merchant,
+    server: Receiver,
+    clock: Clock,
+    momo: FakeMtn,
+    answer: str,
+    kind: str,
 ) -> None:
     endpoint = service.add_endpoint(shop, server.url)
-    payment = payments.create(shop, 10_000, "order-1", scenario)
+    payment = payments.create(shop, 10_000, "order-1", phone=PHONE)
     processing.start(payment)
+    queue.run_due()
+    momo.statuses[str(payment.id)] = answer
     clock.run_until_quiet()
     [(headers, body)] = server.got
     message = json.loads(body)

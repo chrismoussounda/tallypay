@@ -4,35 +4,12 @@ from typing import Any
 
 import pytest
 from django.test import Client, override_settings
-from mbongo._core import Answer
-from mbongo.testing import MbongoAdminError, PhoneLink
 
 from payments import service
 from payments.models import Payment
-from provider import faults
 
+from .operators import LINK, FakeMbongo
 from .test_dashboard import Shop, ago, browser
-
-LINK = "http://mbongo.test/_mbongo/embed/abc"
-
-
-class FakeMbongo:
-    def __init__(self) -> None:
-        self.asked: list[tuple[str, str, str]] = []
-        self.down = False
-
-    def phone_link(self, operator: str, number: str, origin: str) -> PhoneLink:
-        self.asked.append((operator, number, origin))
-        if self.down:
-            raise MbongoAdminError(Answer(503, {}, ""), "phone link")
-        return PhoneLink(LINK, origin, "2026-12-14T12:05:00Z")
-
-
-@pytest.fixture
-def mbongo(monkeypatch: pytest.MonkeyPatch) -> FakeMbongo:
-    fake = FakeMbongo()
-    monkeypatch.setattr(faults, "mbongo", lambda: fake)
-    return fake
 
 
 @pytest.fixture
@@ -110,10 +87,9 @@ def test_without_a_link_the_payment_is_still_made(
     assert "phone-prompt" not in page.content.decode()
 
 
-def test_the_simulated_provider_needs_no_link(shop: Shop, mbongo: FakeMbongo) -> None:
-    create(shop, "")
-    assert Payment.objects.get(reference="order-9").provider == "simulator"
-    assert mbongo.asked == []
+def test_a_payment_needs_the_payers_phone(shop: Shop) -> None:
+    assert create(shop, "").status_code == 422
+    assert not Payment.objects.filter(reference="order-9").exists()
 
 
 def test_a_scenario_no_operator_plays_is_refused(

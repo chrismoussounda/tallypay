@@ -15,7 +15,6 @@ from merchants import demos, keys
 from merchants.models import ApiKey, Demo, DemoDay
 from payments import service as payments
 from payments.models import Payment
-from provider.models import Charge
 from reconciliation import matching, resolving
 from reconciliation.models import Discrepancy, StatementLine
 from refunds import service as refunds
@@ -25,6 +24,7 @@ from webhooks import sender, signing
 from webhooks import service as webhooks
 from webhooks.models import Delivery, Endpoint
 
+from .operators import PHONE, FakeMtn
 from .receiver import Receiver
 from .test_dashboard import Shop, ago, browser, operator
 
@@ -47,7 +47,13 @@ def become(client: Client, who: str) -> None:
 
 
 def new_payment(client: Client) -> Any:
-    form = {"once": uuid.uuid4(), "amount": 100, "reference": "x", "scenario": "normal"}
+    form = {
+        "once": uuid.uuid4(),
+        "amount": 100,
+        "reference": "x",
+        "scenario": "normal",
+        "phone": PHONE,
+    }
     return client.post("/app/payments/new", form)
 
 
@@ -79,20 +85,14 @@ def test_a_link_opens_nothing() -> None:
     assert not Demo.objects.exists()
 
 
-def test_the_sample_is_in_the_books_as_the_provider_says() -> None:
-    demo = opening.open_one("a")
+def test_the_sample_is_in_the_books_as_the_operator_says(momo: FakeMtn) -> None:
+    opening.open_one("a")
     assert sum(books.trial_balance().values()) == 0
-    moved = sum(
-        c.amount
-        for c in Charge.objects.exclude(scenario__in=["decline", "not_in_statement"])
-    )
-    # Only the payment that is not in the statement is in our books alone.
-    assert books.trial_balance()["provider"] == moved + 18_500
-    found = Discrepancy.objects.values_list("kind", flat=True)
-    assert sorted(found) == ["missing", "wrong_amount"]
-    # The provider never said so, but its statement did.
-    silent = demo.merchant.payments.get(scenario="silent")
-    assert silent.status == "succeeded"
+    moved = sum(line.amount for line in StatementLine.objects.all())
+    assert books.trial_balance()["provider"] == moved
+    found = Discrepancy.objects.get()
+    assert (found.kind, found.amount, found.status) == ("wrong_amount", 500, "open")
+    assert not momo.asked
     # Nothing of it wakes the app.
     assert [t.kind for t in Task.objects.all()] == ["close_demo"]
     assert not Delivery.objects.exists()
@@ -104,7 +104,7 @@ def test_a_daily_run_finds_nothing_more_in_a_sample() -> None:
         then = timezone.now() + timedelta(days=2)
         patch.setattr(timezone, "now", lambda: then)
         matching.run()
-    assert Discrepancy.objects.count() == 2
+    assert Discrepancy.objects.count() == 1
 
 
 # How many
@@ -184,7 +184,7 @@ def test_payments_refunds_and_replays_are_counted(
     key = keys.issue(demo.merchant)
     answer = Client().post(
         "/v1/payments",
-        {"amount": 1, "reference": "x"},
+        {"amount": 1, "reference": "x", "phone": PHONE},
         content_type="application/json",
         headers={"Authorization": f"Bearer {key}", "Idempotency-Key": "k"},
     )
@@ -202,11 +202,11 @@ def test_all_the_demos_of_a_day_are_counted_together(
 ) -> None:
     monkeypatch.setattr(demos, "PER_DAY", 2)
     first, second = opening.open_one("a").merchant, opening.open_one("b").merchant
-    payments.create(first, 1, "x")
-    payments.create(second, 1, "x")
+    payments.create(first, 1, "x", phone=PHONE)
+    payments.create(second, 1, "x", phone=PHONE)
     with pytest.raises(demos.UsedUp):
-        payments.create(first, 1, "x")
-    payments.create(Shop().merchant, 1, "x")
+        payments.create(first, 1, "x", phone=PHONE)
+    payments.create(Shop().merchant, 1, "x", phone=PHONE)
 
 
 def test_forms_sent_too_fast_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -233,7 +233,7 @@ def test_the_test_server_gets_a_real_signed_webhook() -> None:
     receiver = Receiver()
     with receiver.running(), override_settings(PUBLIC_URL=receiver.url[:-12]):
         demo = opening.open_one("a")
-        payment = payments.create(demo.merchant, 100, "x")
+        payment = payments.create(demo.merchant, 100, "x", phone=PHONE)
         payments.succeed(payment.id)
         queue.run_due()
     headers, body = receiver.got[0]
@@ -291,7 +291,7 @@ def test_an_operator_of_a_demo_sees_nothing_else() -> None:
     other = opening.open_one("b")
     shop = Shop("Secret")
     mine = set(resolving.seen_by(user_of(client)).values_list("id", flat=True))
-    assert len(mine) == 2
+    assert len(mine) == 1
     page = client.get("/app/discrepancies").content.decode()
     for found in Discrepancy.objects.exclude(id__in=mine):
         assert str(found.id) not in page
@@ -301,7 +301,7 @@ def test_an_operator_of_a_demo_sees_nothing_else() -> None:
             assert client.post(path + end).status_code in (404, 405)
         with pytest.raises(resolving.NotPossible):
             resolving.propose(found.id, "write_off", user_of(client), "x")
-    assert Discrepancy.objects.count() == 4
+    assert Discrepancy.objects.count() == 2
     real = operator()
     assert resolving.seen_by(real).count() == 0
     for found in Discrepancy.objects.all():
@@ -315,27 +315,22 @@ def test_an_operator_of_a_demo_sees_nothing_else() -> None:
     assert other.merchant.id != user_of(client).demo_id
 
 
-def test_the_visitor_compares_only_their_own_money() -> None:
+def test_the_visitor_compares_only_their_own_money(momo: FakeMtn) -> None:
     client = visit("proposer")
     shop = Shop()
     merchant = Demo.objects.get().merchant
     for owner in (merchant, shop.merchant):
-        payment = payments.create(owner, 5_000, "x", "wrong_amount")
-        Charge.objects.create(
-            reference=payment.id,
-            amount=5_500,
-            scenario="wrong_amount",
-            decided_at=timezone.now(),
-        )
+        payment = payments.create(owner, 5_000, "x", phone=PHONE)
+        momo.statuses[str(payment.id)] = "SUCCESSFUL"
         payments.succeed(payment.id)
-    absent = payments.create(merchant, 700, "x", "not_in_statement")
+    absent = payments.create(merchant, 700, "x", phone=PHONE)
     payments.succeed(absent.id)
     assert client.post("/app/demo/reconcile").status_code == 302
     theirs = shop.merchant.payments.values("id")
     assert not StatementLine.objects.filter(reference__in=theirs).exists()
     found = resolving.seen_by(user_of(client))
-    assert found.count() == 4
-    assert Discrepancy.objects.count() == 4
+    assert sorted(found.values_list("kind", flat=True)) == ["missing", "wrong_amount"]
+    assert Discrepancy.objects.count() == 2
 
 
 def test_nobody_becomes_someone_of_another_demo() -> None:
@@ -383,38 +378,7 @@ def test_past_its_time_it_is_closed_even_if_the_task_is_late() -> None:
     assert Client().get("/v1/payments", headers=bearer).status_code == 401
     assert Client().post(inbox).status_code == 404
     with pytest.raises(demos.UsedUp):
-        payments.create(demo.merchant, 1, "x")
-
-
-def test_money_moved_twice_is_not_in_a_demo() -> None:
-    client = visit()
-    demo = Demo.objects.get()
-    payment = demo.merchant.payments.get(reference="CMD-1001")
-    for path in ("/app/payments/new", f"/app/payments/{payment.id}/refund"):
-        page = client.get(path).content.decode()
-        assert "moved_twice" not in page
-        assert "wrong_amount" in page
-    key = keys.issue(demo.merchant)
-    for path, more in (
-        ("/v1/payments", {"reference": "x"}),
-        (f"/v1/payments/{payment.id}/refunds", {}),
-    ):
-        answer = Client().post(
-            path,
-            {"amount": 1, "scenario": "moved_twice", **more},
-            content_type="application/json",
-            headers={"Authorization": f"Bearer {key}", "Idempotency-Key": path},
-        )
-        assert (answer.status_code, answer.json()["code"]) == (422, "not_in_demo")
-    form = {"once": uuid.uuid4(), "amount": 100, "reference": "x"}
-    form["scenario"] = "moved_twice"
-    assert client.post("/app/payments/new", form).status_code == 422
-    demo.refresh_from_db()
-    assert demo.used == 0
-    shop = Shop()
-    payments.create(shop.merchant, 1, "x", "moved_twice")
-    page = browser(shop.user("owner")).get("/app/payments/new").content.decode()
-    assert "moved_twice" in page
+        payments.create(demo.merchant, 1, "x", phone=PHONE)
 
 
 def test_money_missing_after_a_return_is_not_shown_to_real_operators() -> None:
@@ -459,20 +423,20 @@ def test_a_hidden_fault_is_hinted_in_a_demo_only() -> None:
     hints = {}
     for payment in merchant.payments.all():
         page = client.get(f"/app/payments/{payment.id}").content.decode()
-        hints[payment.scenario] = "become operator 1 and compare" in page
-    assert {s for s, hinted in hints.items() if hinted} == {
-        "silent",
-        "wrong_amount",
-        "not_in_statement",
-    }
+        hints[payment.reference] = "become operator 1 and compare" in page
+    assert {r for r, hinted in hints.items() if hinted} == {opening.OVERCHARGED}
     shop = Shop()
-    payment = payments.create(shop.merchant, 1, "x", "wrong_amount")
+    payment = payments.create(shop.merchant, 1, "x", phone=PHONE)
     payments.succeed(payment.id)
+    StatementLine.objects.create(
+        reference=payment.id, kind="charge", amount=2, moved_at=timezone.now()
+    )
+    matching.run()
     answer = browser(shop.user("owner")).get(f"/app/payments/{payment.id}")
     assert "become operator 1" not in answer.content.decode()
 
 
-def test_the_guide_ticks_what_was_done() -> None:
+def test_the_guide_ticks_what_was_done(momo: FakeMtn) -> None:
     client = visit()
     demo = Demo.objects.get()
 
@@ -480,19 +444,11 @@ def test_the_guide_ticks_what_was_done() -> None:
         return [step["did"] for step in guide.steps(demo)["steps"]]
 
     other = opening.open_one("b").merchant
-    payments.succeed(payments.create(other, 1, "x").id)
+    payments.succeed(payments.create(other, 1, "x", phone=PHONE).id)
     Delivery.objects.update(status="delivered")
-    missing = resolving.seen_by(user_of(client)).get(kind="missing")
-    # As the rules do, without anyone.
-    resolving.close(missing, Discrepancy.Action.MATCHED)
     assert did() == [False] * 4
-    payment = payments.create(demo.merchant, 5_000, "x", "wrong_amount")
-    Charge.objects.create(
-        reference=payment.id,
-        amount=5_500,
-        scenario="wrong_amount",
-        decided_at=timezone.now(),
-    )
+    payment = payments.create(demo.merchant, 5_000, "x", phone=PHONE)
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
     payments.succeed(payment.id)
     assert did() == [True, False, False, False]
     mine = Delivery.objects.get(endpoint__merchant=demo.merchant)
@@ -501,7 +457,7 @@ def test_the_guide_ticks_what_was_done() -> None:
     become(client, "proposer")
     client.post("/app/demo/reconcile")
     assert did() == [True, True, True, False]
-    found = Discrepancy.objects.get(reference=payment.id)
+    found = resolving.seen_by(user_of(client)).get()
     path = f"/app/discrepancies/{found.id}"
     client.post(f"{path}/propose", {"action": "credit", "note": "x"})
     assert did()[3] is False
@@ -515,10 +471,7 @@ def test_the_books_and_the_statement_are_shown_side_by_side() -> None:
     client = visit("proposer")
     rows = client.get("/app/discrepancies").context["discrepancies"]
     shown = {row.paid.reference: (row.ours, row.theirs, row.amount) for row in rows}
-    assert shown == {
-        "CMD-1008": (20_000, 20_500, 500),
-        "CMD-1010": (18_500, None, -18_500),
-    }
+    assert shown == {"CMD-1008": (20_000, 20_500, 500)}
     for row in rows:
         page = client.get(f"/app/discrepancies/{row.id}").content.decode()
         assert row.paid.reference in page
@@ -534,7 +487,7 @@ def test_crafted_input_is_refused() -> None:
 
 def test_webhooks_of_a_demo_are_tried_again_three_times() -> None:
     demo = opening.open_one("a")
-    payments.succeed(payments.create(demo.merchant, 100, "x").id)
+    payments.succeed(payments.create(demo.merchant, 100, "x", phone=PHONE).id)
     delivery = Delivery.objects.get()
     for attempt in range(1, 5):
         assert delivery.status == "pending"
@@ -551,14 +504,14 @@ def test_the_day_is_counted_whenever_the_demo_was_opened(
     Demo.objects.filter(merchant=first.merchant).update(
         created_at=timezone.now() - timedelta(hours=23)
     )
-    payments.create(first.merchant, 1, "x")
+    payments.create(first.merchant, 1, "x", phone=PHONE)
     Demo.objects.filter(merchant=first.merchant).update(
         created_at=timezone.now() - timedelta(hours=30)
     )
     with pytest.raises(demos.UsedUp):
-        payments.create(second.merchant, 1, "x")
+        payments.create(second.merchant, 1, "x", phone=PHONE)
     DemoDay.objects.update(day=timezone.now().date() - timedelta(days=1))
-    payments.create(second.merchant, 1, "x")
+    payments.create(second.merchant, 1, "x", phone=PHONE)
 
 
 def test_nobody_in_a_demo_can_sign_in_with_a_password() -> None:
@@ -599,7 +552,7 @@ def test_a_day_later_it_is_closed_and_the_books_stay() -> None:
     assert not User.objects.filter(is_active=True).exists()
     assert books.trial_balance() == before
     with pytest.raises(demos.UsedUp):
-        payments.create(demo.merchant, 1, "x")
+        payments.create(demo.merchant, 1, "x", phone=PHONE)
     closed = demo.closed_at
     opening._close(demo.merchant_id, 2)
     demo.refresh_from_db()

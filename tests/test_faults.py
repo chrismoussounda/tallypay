@@ -51,7 +51,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
 
 def pay(phone: str, scenario: str) -> None:
     shop = keys.create_merchant("Shop")
-    processing.start(service.create(shop, 10_000, "order", scenario, phone))
+    processing.start(service.create(shop, 10_000, "order", scenario, phone=phone))
 
 
 @pytest.mark.django_db
@@ -96,9 +96,9 @@ def test_a_scenario_becomes_one_mbongo_rule_for_the_payer(
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("phone", "scenario"),
-    [("061234567", Scenario.NORMAL), ("", Scenario.SLOW)],
+    [("061234567", Scenario.NORMAL)],
 )
-def test_no_rule_without_a_fault_or_an_operator(
+def test_no_rule_without_a_fault(
     clock: Clock, rules: FakeFaults, phone: str, scenario: str
 ) -> None:
     pay(phone, scenario)

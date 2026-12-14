@@ -8,7 +8,7 @@ from ledger import books
 from ledger.models import Account
 from merchants import demos
 from merchants.models import Merchant
-from provider.models import Provider, Scenario, operator_of
+from provider.models import Scenario, operator_of
 from webhooks import service as webhooks
 
 from .models import Payment, PaymentEvent
@@ -31,7 +31,8 @@ def create(
     amount: int,
     reference: str,
     scenario: str = Scenario.NORMAL,
-    phone: str = "",
+    *,
+    phone: str,
 ) -> Payment:
     demos.spend(merchant, scenario)
     payment = Payment.objects.create(
@@ -39,7 +40,7 @@ def create(
         amount=amount,
         reference=reference,
         scenario=scenario,
-        provider=operator_of(phone) if phone else Provider.SIMULATOR,
+        provider=operator_of(phone),
         phone=phone,
         created_at=timezone.now(),
     )

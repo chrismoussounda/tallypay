@@ -108,16 +108,15 @@ class NewPayment(Simulated):
         widget=_text(_("Order 1042"), autocomplete="off"),
     )
     phone = forms.RegexField(
-        label=_("Payer's phone, MTN or Airtel (optional)"),
+        label=_("Payer's phone, MTN or Airtel"),
         regex=r"^0[456]\d{7}$",
-        required=False,
         widget=_text("061234567", inputmode="numeric", autocomplete="off"),
     )
     field_order = ("once", "amount", "reference", "phone", "scenario")
 
     def clean(self) -> dict[str, Any] | None:
         asked = super().clean()
-        if asked and asked.get("phone") and asked.get("scenario") not in faults.PLAYED:
+        if asked and asked.get("scenario") not in faults.PLAYED:
             self.add_error("scenario", _("An operator cannot do this."))
         return asked
 

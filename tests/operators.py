@@ -13,16 +13,21 @@ from mbongo import (
     MtnStatus,
 )
 from mbongo._core import Answer
+from mbongo.testing import MbongoAdminError, PhoneLink
 
-from provider import airtel, mtn
+from provider import airtel, faults, mtn
 
 from .clock import Clock
+
+PHONE = "061234567"
 
 
 class FakeMtn:
     def __init__(self) -> None:
         self.asked: list[dict[str, Any]] = []
         self.statuses: dict[str, str] = {}
+        self.outcomes: dict[str, str] = {}
+        self.default = "PENDING"
         self.silent = 0
 
     def request_to_pay(
@@ -38,7 +43,7 @@ class FakeMtn:
         self.asked.append(asked)
         if reference in self.statuses:
             raise MtnDuplicateError(Answer(409, {}, ""), "request to pay")
-        self.statuses[reference] = "PENDING"
+        self.statuses[reference] = self.outcomes.get(reference, self.default)
         if self.silent:
             self.silent -= 1
             raise MtnNoAnswerError(reference)
@@ -79,7 +84,7 @@ class FakeAirtel:
         return self.get_payment(id)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def momo(monkeypatch: pytest.MonkeyPatch) -> FakeMtn:
     fake = FakeMtn()
     monkeypatch.setattr(mtn, "collection", lambda: fake)
@@ -87,7 +92,7 @@ def momo(monkeypatch: pytest.MonkeyPatch) -> FakeMtn:
     return fake
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def money(monkeypatch: pytest.MonkeyPatch) -> FakeAirtel:
     fake = FakeAirtel()
     monkeypatch.setattr(airtel, "client", lambda: fake)
@@ -99,3 +104,25 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
     clock = Clock()
     monkeypatch.setattr(timezone, "now", clock)
     yield clock
+
+
+LINK = "http://mbongo.test/_mbongo/embed/abc"
+
+
+class FakeMbongo:
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, str, str]] = []
+        self.down = False
+
+    def phone_link(self, operator: str, number: str, origin: str) -> PhoneLink:
+        self.asked.append((operator, number, origin))
+        if self.down:
+            raise MbongoAdminError(Answer(503, {}, ""), "phone link")
+        return PhoneLink(LINK, origin, "2026-12-14T12:05:00Z")
+
+
+@pytest.fixture(autouse=True)
+def mbongo(monkeypatch: pytest.MonkeyPatch) -> FakeMbongo:
+    fake = FakeMbongo()
+    monkeypatch.setattr(faults, "mbongo", lambda: fake)
+    return fake

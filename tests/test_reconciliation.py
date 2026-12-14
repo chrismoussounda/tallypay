@@ -11,6 +11,7 @@ from django.utils import timezone
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.django import TestCase
+from mbongo import MtnNoAnswerError
 
 from accounts.models import User
 from ledger import books
@@ -19,8 +20,8 @@ from merchants.models import Merchant
 from payments import processing
 from payments import service as payments
 from payments.models import Payment
-from provider import backends, simulator
-from provider.models import Charge, Kind, Scenario
+from provider import mtn
+from provider.models import Kind
 from reconciliation import matching, resolving
 from reconciliation.models import Discrepancy, StatementLine
 from refunds import processing as refund_processing
@@ -30,6 +31,7 @@ from tasks import queue
 
 from .clock import Clock
 from .conftest import Together
+from .operators import PHONE, FakeMtn
 
 
 @pytest.fixture
@@ -44,16 +46,41 @@ def shop(db: None) -> Merchant:
     return keys.create_merchant("Shop")
 
 
-def pay(shop: Merchant, scenario: str = Scenario.NORMAL) -> Payment:
-    payment = payments.create(shop, 10_000, "order", scenario)
+@pytest.fixture(autouse=True)
+def paying(momo: FakeMtn) -> FakeMtn:
+    momo.default = "SUCCESSFUL"
+    return momo
+
+
+def pay(shop: Merchant, momo: FakeMtn, outcome: str = "SUCCESSFUL") -> Payment:
+    payment = payments.create(shop, 10_000, "order", phone=PHONE)
+    momo.outcomes[str(payment.id)] = outcome
     processing.start(payment)
     return payment
 
 
-def give_back(payment: Payment, scenario: str) -> Refund:
-    refund = refunds.create(payment.id, 4_000, scenario)
+def give_back(payment: Payment, momo: FakeMtn, outcome: str = "SUCCESSFUL") -> Refund:
+    refund = refunds.create(payment.id, 4_000)
+    momo.outcomes[str(refund.id)] = outcome
     refund_processing.start(refund)
     return refund
+
+
+def paid(shop: Merchant, clock: Clock, momo: FakeMtn) -> Payment:
+    payment = pay(shop, momo)
+    clock.run_until_quiet()
+    return payment
+
+
+def stated(reference: uuid.UUID, amount: int, kind: str = Kind.CHARGE) -> None:
+    moved_at = timezone.now()
+    StatementLine.objects.create(
+        reference=reference, kind=kind, amount=amount, moved_at=moved_at
+    )
+
+
+def says(momo: FakeMtn, reference: uuid.UUID, status: str) -> None:
+    momo.statuses[str(reference)] = status
 
 
 def totals() -> dict[str, int]:
@@ -101,25 +128,43 @@ def go(clock: Clock) -> None:
     check_books()
 
 
-@pytest.mark.parametrize("scenario", sorted(Scenario.recoverable()))
+def extra(shop: Merchant, clock: Clock, momo: FakeMtn) -> Discrepancy:
+    payment = paid(shop, clock, momo)
+    stated(payment.id, 10_500)
+    go(clock)
+    return Discrepancy.objects.get()
+
+
+def not_there(shop: Merchant, clock: Clock, momo: FakeMtn) -> Payment:
+    """Settled by a callback, while the operator says it failed."""
+    payment = pay(shop, momo, "PENDING")
+    clock.run_until_quiet()
+    processing.settle(payment.id, True)
+    says(momo, payment.id, "FAILED")
+    return payment
+
+
+@pytest.mark.parametrize("outcome", ["SUCCESSFUL", "FAILED"])
 def test_nothing_is_reported_when_all_went_well(
-    shop: Merchant, clock: Clock, scenario: str
+    shop: Merchant, clock: Clock, momo: FakeMtn, outcome: str
 ) -> None:
-    pay(shop)
-    payment = pay(shop, scenario)
+    paid(shop, clock, momo)
+    payment = pay(shop, momo, outcome)
     clock.run_until_quiet()
     payment.refresh_from_db()
     if payment.status == "succeeded":
-        give_back(payment, scenario)
+        give_back(payment, momo)
     go(clock)
     assert not Discrepancy.objects.exists()
     assert not StatementLine.objects.filter(matched_at=None).exists()
 
 
-def test_a_silent_payment_is_settled_by_the_statement(
-    shop: Merchant, clock: Clock
+def test_a_silent_payment_is_settled_by_the_operator_s_status(
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    payment = pay(shop, Scenario.SILENT)
+    payment = pay(shop, momo, "PENDING")
+    clock.run_until_quiet()
+    says(momo, payment.id, "SUCCESSFUL")
     go(clock)
     payment.refresh_from_db()
     assert payment.status == "succeeded"
@@ -127,57 +172,64 @@ def test_a_silent_payment_is_settled_by_the_statement(
 
 
 def test_money_taken_after_a_failure_goes_back_by_itself(
-    shop: Merchant, clock: Clock
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    payment = pay(shop, Scenario.LATE_SUCCESS)
+    payment = pay(shop, momo, "FAILED")
+    clock.run_until_quiet()
+    says(momo, payment.id, "SUCCESSFUL")
     go(clock)
     payment.refresh_from_db()
     assert payment.status == "failed"
     found = Discrepancy.objects.get()
     assert (found.kind, found.status) == ("after_failure", "resolved")
     assert found.approved_by == "policy"
-    assert Charge.objects.get(kind="return").amount == 10_000
+    returned = [asked for asked in momo.asked if "refunds" in asked]
+    assert [(r["amount"], r["refunds"]) for r in returned] == [
+        (10_000, str(payment.id))
+    ]
     assert totals()["provider"] == totals()["suspense"] == 0
 
 
-@pytest.mark.parametrize(
-    ("scenario", "kind", "amount"),
-    [
-        (Scenario.WRONG_AMOUNT, "wrong_amount", 500),
-        (Scenario.MOVED_TWICE, "unknown", 10_000),
-    ],
-)
-def test_money_nobody_expected_waits_in_suspense(
-    shop: Merchant, clock: Clock, scenario: str, kind: str, amount: int
+def test_more_money_than_asked_waits_in_suspense(
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    pay(shop, scenario)
-    go(clock)
-    found = Discrepancy.objects.get()
-    assert (found.kind, found.amount, found.status) == (kind, amount, "open")
-    assert totals()["suspense"] == -amount
+    found = extra(shop, clock, momo)
+    assert (found.kind, found.amount, found.status) == ("wrong_amount", 500, "open")
+    assert resolving.allowed(found) == {"credit", "return", "write_off"}
+    assert totals()["suspense"] == -500
     assert totals()["merchant"] == -9_800
 
 
-def test_money_in_suspense_is_given_back(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.MOVED_TWICE)
+def test_unknown_money_waits_in_suspense_for_a_person(
+    shop: Merchant, clock: Clock
+) -> None:
+    stated(uuid.uuid4(), 10_000)
     go(clock)
     found = Discrepancy.objects.get()
-    resolving.propose(found.id, "return", who("Ange"), "Charged twice")
+    assert (found.kind, found.amount, found.status) == ("unknown", 10_000, "open")
+    assert resolving.allowed(found) == {"write_off"}
+    assert totals()["suspense"] == -10_000
+
+
+def test_money_in_suspense_is_given_back(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    found = extra(shop, clock, momo)
+    resolving.propose(found.id, "return", who("Ange"), "Charged too much")
     approve(found.id, "Merveille")
     go(clock)
     found.refresh_from_db()
     assert found.status == "resolved"
+    assert momo.asked[-1]["amount"] == 500
     assert totals()["suspense"] == 0
     assert totals()["provider"] == 10_000
     assert Discrepancy.objects.count() == 1
 
 
 def test_money_in_suspense_goes_to_the_merchant_when_it_is_known(
-    shop: Merchant, clock: Clock
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    pay(shop, Scenario.WRONG_AMOUNT)
-    go(clock)
-    found = Discrepancy.objects.get()
+    found = extra(shop, clock, momo)
     resolving.propose(found.id, "credit", who("Ange"), "A tip")
     approve(found.id, "Merveille")
     assert totals()["merchant"] == -10_300
@@ -185,11 +237,10 @@ def test_money_in_suspense_goes_to_the_merchant_when_it_is_known(
     go(clock)
 
 
-def test_a_payment_not_in_the_statement_is_missing_only_after_a_while(
-    shop: Merchant, clock: Clock
+def test_a_payment_the_operator_does_not_show_is_missing_only_after_a_while(
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    pay(shop, Scenario.NOT_IN_STATEMENT)
-    clock.run_until_quiet()
+    not_there(shop, clock, momo)
     matching.run()
     assert not Discrepancy.objects.exists()
     go(clock)
@@ -203,24 +254,26 @@ def test_a_payment_not_in_the_statement_is_missing_only_after_a_while(
     go(clock)
 
 
-def test_a_missing_payment_that_appears_is_closed(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.NOT_IN_STATEMENT)
+def test_a_missing_payment_that_appears_is_closed(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    payment = not_there(shop, clock, momo)
     go(clock)
-    Charge.objects.update(scenario="normal")
+    says(momo, payment.id, "SUCCESSFUL")
     go(clock)
     found = Discrepancy.objects.get()
     assert (found.status, found.action) == ("resolved", "matched")
 
 
 def test_one_that_appears_once_written_off_is_reported_again(
-    shop: Merchant, clock: Clock
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    pay(shop, Scenario.NOT_IN_STATEMENT)
+    payment = not_there(shop, clock, momo)
     go(clock)
     found = Discrepancy.objects.get()
     resolving.propose(found.id, "write_off", who("Ange"), "Lost")
     approve(found.id, "Merveille")
-    Charge.objects.update(scenario="normal")
+    says(momo, payment.id, "SUCCESSFUL")
     go(clock)
     late = Discrepancy.objects.get(kind="late")
     assert late.amount == 10_000
@@ -230,15 +283,15 @@ def test_one_that_appears_once_written_off_is_reported_again(
     go(clock)
 
 
-def test_a_payment_the_provider_never_got_is_stuck_then_failed(
-    shop: Merchant, clock: Clock, monkeypatch: pytest.MonkeyPatch
+def test_a_payment_the_operator_never_got_is_stuck_then_failed(
+    shop: Merchant, clock: Clock, momo: FakeMtn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def silent(*args: Any) -> None:
-        raise backends.NoAnswer
+    def lost(*args: Any, **options: Any) -> None:
+        raise MtnNoAnswerError(options["reference_id"])
 
-    payment = pay(shop)
+    payment = pay(shop, momo)
     with monkeypatch.context() as patch:
-        patch.setattr(simulator, "charge", silent)
+        patch.setattr(momo, "request_to_pay", lost)
         go(clock)
     found = Discrepancy.objects.get()
     assert (found.kind, found.status) == ("stuck", "open")
@@ -249,7 +302,7 @@ def test_a_payment_the_provider_never_got_is_stuck_then_failed(
 
 
 def test_a_stuck_payment_that_settles_is_closed(shop: Merchant, clock: Clock) -> None:
-    payment = payments.create(shop, 100, "order")
+    payment = payments.create(shop, 100, "order", phone=PHONE)
     go(clock)
     processing.settle(payment.id, False)
     go(clock)
@@ -257,22 +310,42 @@ def test_a_stuck_payment_that_settles_is_closed(shop: Merchant, clock: Clock) ->
     assert (found.status, found.action) == ("resolved", "matched")
 
 
+def refund_that_is(fault: str, payment: Payment, clock: Clock, momo: FakeMtn) -> Refund:
+    first = {"silent": "PENDING", "after_failure": "FAILED", "missing": "PENDING"}
+    refund = give_back(payment, momo, first.get(fault, "SUCCESSFUL"))
+    clock.run_until_quiet()
+    if fault in ("silent", "after_failure"):
+        says(momo, refund.id, "SUCCESSFUL")
+    elif fault == "missing":
+        refunds.succeed(refund.id)
+        says(momo, refund.id, "FAILED")
+    elif fault == "wrong_amount":
+        stated(refund.id, 4_500, Kind.REFUND)
+    elif fault == "unknown":
+        stated(uuid.uuid4(), 4_000, Kind.REFUND)
+    return refund
+
+
 @pytest.mark.parametrize(
-    ("scenario", "kind", "amount"),
+    ("fault", "kind", "amount"),
     [
-        (Scenario.SILENT, None, 0),
-        (Scenario.LATE_SUCCESS, "after_failure", -4_000),
-        (Scenario.WRONG_AMOUNT, "wrong_amount", -500),
-        (Scenario.MOVED_TWICE, "unknown", -4_000),
-        (Scenario.NOT_IN_STATEMENT, "missing", 4_000),
+        ("silent", None, 0),
+        ("after_failure", "after_failure", -4_000),
+        ("wrong_amount", "wrong_amount", -500),
+        ("unknown", "unknown", -4_000),
+        ("missing", "missing", 4_000),
     ],
 )
 def test_the_faults_of_refunds_are_found_and_written_off(
-    shop: Merchant, clock: Clock, scenario: str, kind: str | None, amount: int
+    shop: Merchant,
+    clock: Clock,
+    momo: FakeMtn,
+    fault: str,
+    kind: str | None,
+    amount: int,
 ) -> None:
-    payment = pay(shop)
-    clock.run_until_quiet()
-    refund = give_back(payment, scenario)
+    payment = paid(shop, clock, momo)
+    refund = refund_that_is(fault, payment, clock, momo)
     go(clock)
     refund.refresh_from_db()
     if kind is None:
@@ -289,22 +362,26 @@ def test_the_faults_of_refunds_are_found_and_written_off(
     go(clock)
 
 
-def test_a_return_not_in_the_statement_is_missing(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.LATE_SUCCESS)
+def test_a_return_the_operator_does_not_show_is_missing(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    payment = pay(shop, momo, "FAILED")
     clock.run_until_quiet()
+    says(momo, payment.id, "SUCCESSFUL")
     matching.run()
     clock.run_until_quiet()
-    Charge.objects.filter(kind="return").update(scenario="not_in_statement")
+    returned = Discrepancy.objects.get()
+    assert returned.status == "resolved"
+    says(momo, returned.id, "FAILED")
     go(clock)
     found = Discrepancy.objects.get(kind="missing")
     assert (found.operation, found.amount) == ("return", 10_000)
 
 
-def test_a_refund_the_provider_never_got_is_stuck_then_failed(
-    shop: Merchant, clock: Clock, monkeypatch: pytest.MonkeyPatch
+def test_a_refund_the_operator_never_got_is_stuck_then_failed(
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    payment = pay(shop)
-    clock.run_until_quiet()
+    payment = paid(shop, clock, momo)
     refund = refunds.create(payment.id, 4_000)
     go(clock)
     found = Discrepancy.objects.get()
@@ -316,10 +393,8 @@ def test_a_refund_the_provider_never_got_is_stuck_then_failed(
     assert totals()["merchant"] == -9_800
 
 
-def test_two_people_are_needed(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.WRONG_AMOUNT)
-    go(clock)
-    found = Discrepancy.objects.get()
+def test_two_people_are_needed(shop: Merchant, clock: Clock, momo: FakeMtn) -> None:
+    found = extra(shop, clock, momo)
     outsider = keys_user(shop)
     for action, by, note in (
         ("fail", who("Ange"), "why"),
@@ -344,11 +419,9 @@ def test_two_people_are_needed(shop: Merchant, clock: Clock) -> None:
 
 
 def test_nobody_approves_another_proposal_than_they_read(
-    shop: Merchant, clock: Clock
+    shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:
-    pay(shop, Scenario.WRONG_AMOUNT)
-    go(clock)
-    found = Discrepancy.objects.get()
+    found = extra(shop, clock, momo)
     resolving.propose(found.id, "credit", who("Ange"), "A tip")
     resolving.reject(found.id, who("Ange"), 1)
     resolving.propose(found.id, "write_off", who("Ange"), "Small")
@@ -358,10 +431,10 @@ def test_nobody_approves_another_proposal_than_they_read(
     resolving.approve(found.id, who("Merveille"), 2)
 
 
-def test_a_rejected_proposal_can_be_made_again(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.WRONG_AMOUNT)
-    go(clock)
-    found = Discrepancy.objects.get()
+def test_a_rejected_proposal_can_be_made_again(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    found = extra(shop, clock, momo)
     resolving.propose(found.id, "credit", who("Ange"), "A tip")
     resolving.reject(found.id, who("Merveille"), 1)
     resolving.propose(found.id, "write_off", who("Merveille"), "Small")
@@ -372,10 +445,9 @@ def test_a_rejected_proposal_can_be_made_again(shop: Merchant, clock: Clock) -> 
 
 def test_approvals_at_the_same_time_move_the_money_once(together: Together) -> None:
     shop = keys.create_merchant("Shop")
-    payment = pay(shop, Scenario.WRONG_AMOUNT)
+    payment = payments.create(shop, 10_000, "order", phone=PHONE)
     payments.succeed(payment.id)
-    simulator.charge(payment.id, payment.amount, payment.scenario)
-    Charge.objects.update(decided_at=timezone.now() - timedelta(minutes=1))
+    stated(payment.id, 10_500)
     matching.run()
     found = Discrepancy.objects.get()
     resolving.propose(found.id, "credit", who("Ange"), "A tip")
@@ -389,11 +461,10 @@ def test_runs_at_the_same_time_report_once(
     together: Together, caplog: pytest.LogCaptureFixture
 ) -> None:
     shop = keys.create_merchant("Shop")
-    for scenario in (Scenario.WRONG_AMOUNT, Scenario.MOVED_TWICE):
-        payment = pay(shop, scenario)
-        payments.succeed(payment.id)
-        simulator.charge(payment.id, payment.amount, payment.scenario)
-    Charge.objects.update(decided_at=timezone.now() - timedelta(minutes=1))
+    payment = payments.create(shop, 10_000, "order", phone=PHONE)
+    payments.succeed(payment.id)
+    stated(payment.id, 10_500)
+    stated(uuid.uuid4(), 10_000)
     outcomes = together(6, matching.run)
     assert not [o for o in outcomes if isinstance(o, Exception)]
     assert Discrepancy.objects.count() == 2
@@ -406,20 +477,17 @@ def test_a_line_that_cannot_be_matched_does_not_stop_the_others(
     shop: Merchant, clock: Clock
 ) -> None:
     for kind in (Kind.RETURN, Kind.CHARGE):
-        StatementLine.objects.create(
-            reference=uuid.uuid4(),
-            kind=kind,
-            amount=5,
-            moved_at=clock.now,
-        )
+        stated(uuid.uuid4(), 5, kind)
     matching.run()
     assert Discrepancy.objects.get().kind == "unknown"
     assert StatementLine.objects.get(matched_at=None).kind == Kind.RETURN
 
 
-def test_the_commands_reconcile_and_list(shop: Merchant, clock: Clock) -> None:
-    pay(shop, Scenario.WRONG_AMOUNT)
-    clock.run_until_quiet()
+def test_the_commands_reconcile_and_list(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    payment = paid(shop, clock, momo)
+    stated(payment.id, 10_500)
     out = StringIO()
     call_command("reconcile", stdout=out)
     assert "1 waiting" in out.getvalue()
@@ -430,13 +498,21 @@ def test_the_commands_reconcile_and_list(shop: Merchant, clock: Clock) -> None:
     )
 
 
+FATES = ["paid", "declined", "late", "after_failure", "lost", "not_there"]
+FIRST = {"paid": "SUCCESSFUL", "declined": "FAILED", "after_failure": "FAILED"}
+
+
+def befall(fate: str, reference: uuid.UUID, momo: FakeMtn) -> None:
+    if fate in ("late", "after_failure"):
+        says(momo, reference, "SUCCESSFUL")
+    elif fate == "not_there":
+        says(momo, reference, "FAILED")
+
+
 class AnyDay(TestCase):
     @given(
         day=st.lists(
-            st.tuples(
-                st.sampled_from(Scenario.values),
-                st.sampled_from([None, *Scenario.values]),
-            ),
+            st.tuples(st.sampled_from(FATES), st.sampled_from([None, *FATES])),
             min_size=1,
             max_size=5,
         ),
@@ -445,20 +521,35 @@ class AnyDay(TestCase):
         ),
     )
     @settings(max_examples=60, deadline=None)
-    def test_ends_with_books_that_match_the_statement(
+    def test_ends_with_books_that_match_the_operator(
         self, day: list[tuple[str, str | None]], choices: list[int]
     ) -> None:
         """Any mix of payments, refunds and faults, resolved in any way."""
+        momo = FakeMtn()
+        momo.default = "SUCCESSFUL"
         with pytest.MonkeyPatch.context() as patch:
             clock = Clock()
             patch.setattr(timezone, "now", clock)
+            patch.setattr(mtn, "collection", lambda: momo)
+            patch.setattr(mtn, "disbursement", lambda: momo)
             shop = keys.create_merchant("Shop")
-            made = [pay(shop, scenario) for scenario, _ in day]
+            made = [pay(shop, momo, FIRST.get(fate, "PENDING")) for fate, _ in day]
             clock.run_until_quiet()
-            for payment, (_, scenario) in zip(made, day, strict=True):
+            for payment, (fate, _) in zip(made, day, strict=True):
+                if fate == "not_there":
+                    processing.settle(payment.id, True)
+                befall(fate, payment.id, momo)
+            given_back = []
+            for payment, (_, then) in zip(made, day, strict=True):
                 payment.refresh_from_db()
-                if scenario and payment.status == "succeeded":
-                    give_back(payment, scenario)
+                if then and payment.status == "succeeded":
+                    refund = give_back(payment, momo, FIRST.get(then, "PENDING"))
+                    given_back.append((refund, then))
+            clock.run_until_quiet()
+            for refund, fate in given_back:
+                if fate == "not_there":
+                    refunds.succeed(refund.id)
+                befall(fate, refund.id, momo)
             go(clock)
             left = iter(choices * 10)
             for found in Discrepancy.objects.filter(status="open"):

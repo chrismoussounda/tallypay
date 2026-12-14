@@ -13,9 +13,9 @@ from ledger.models import Account, Entry
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider import backends, client, operators, simulator
+from provider import backends, client, operators
 from provider.backends import Order
-from provider.models import Kind, Provider, Scenario
+from provider.models import Kind
 from refunds import service as refunds
 from refunds.models import Refund
 from tasks import queue
@@ -38,7 +38,7 @@ def allowed(found: Discrepancy) -> set[str]:
     if found.booking is None or found.amount < 0:
         return {Action.WRITE_OFF}
     known = Payment.objects.filter(id=found.reference).exists()
-    return {Action.RETURN, Action.WRITE_OFF} | ({Action.CREDIT} if known else set())
+    return {Action.WRITE_OFF} | ({Action.RETURN, Action.CREDIT} if known else set())
 
 
 def references_of(merchant: Merchant) -> set[uuid.UUID]:
@@ -153,16 +153,7 @@ def _return_money(found_id: uuid.UUID, attempt: int) -> None:
     found = Discrepancy.objects.get(id=found_id)
     if found.status != Status.RETURNING:
         return
-    paid = (
-        Payment.objects.filter(id=found.reference)
-        .exclude(provider=Provider.SIMULATOR)
-        .first()
-    )
-    if paid is None:
-        details = {"scenario": Scenario.NORMAL}
-        order = Order(Kind.RETURN, found.id, found.amount, details)
-        client.process("return_money", attempt, simulator.backend, order, settle_return)
-        return
+    paid = Payment.objects.get(id=found.reference)
     payer = {"payment": str(paid.id), "phone": paid.phone}
     order = Order(Kind.RETURN, found.id, found.amount, payer)
     backend = operators.backend(paid.provider)

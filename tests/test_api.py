@@ -14,8 +14,9 @@ from payments.models import Payment
 from tasks.models import Task
 
 from .conftest import Together
+from .operators import PHONE
 
-NEW = {"amount": 10_000, "reference": "order-1"}
+NEW = {"amount": 10_000, "reference": "order-1", "phone": PHONE}
 
 
 class Shop:

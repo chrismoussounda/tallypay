@@ -7,14 +7,15 @@ from merchants import keys
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider.models import Charge, Request, Scenario
 from refunds import processing, service
 from refunds.models import Refund
+from tasks import queue
 from webhooks import service as webhooks
 from webhooks.models import Event
 
 from .clock import Clock
 from .conftest import Together
+from .operators import PHONE, FakeMtn
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 def paid(shop: Merchant, amount: int = 10_000) -> Payment:
-    payment = payments.create(shop, amount, "order")
+    payment = payments.create(shop, amount, "order", phone=PHONE)
     return payments.succeed(payment.id)
 
 
@@ -94,7 +95,7 @@ def test_a_merchant_cannot_give_back_more_than_it_is_owed() -> None:
 
 
 def test_only_what_succeeded_is_refunded(shop: Merchant) -> None:
-    pending = payments.create(shop, 100, "order")
+    pending = payments.create(shop, 100, "order", phone=PHONE)
     with pytest.raises(service.NotRefundable):
         service.create(pending.id, 100)
     payments.fail(pending.id)
@@ -126,20 +127,28 @@ def test_postgres_refuses_to_tamper_with_a_refund(shop: Merchant) -> None:
             cursor.execute(sql)
 
 
-@pytest.mark.parametrize("scenario", sorted(Scenario.recoverable()))
-def test_every_scenario_ends_with_one_refund_and_the_right_status(
-    shop: Merchant, clock: Clock, scenario: str
+@pytest.mark.parametrize(
+    ("answer", "lost", "status"),
+    [
+        ("SUCCESSFUL", 0, "succeeded"),
+        ("FAILED", 0, "failed"),
+        ("SUCCESSFUL", 1, "succeeded"),
+    ],
+)
+def test_every_answer_ends_with_one_refund_and_the_right_status(
+    shop: Merchant, clock: Clock, momo: FakeMtn, answer: str, lost: int, status: str
 ) -> None:
     webhooks.add_endpoint(shop, "https://shop.example/")
-    refund = service.create(paid(shop).id, 4_000, scenario)
+    refund = service.create(paid(shop).id, 4_000)
+    momo.silent = lost
     processing.start(refund)
+    queue.run_due()
+    momo.statuses[str(refund.id)] = answer
     clock.run_until_quiet()
     refund.refresh_from_db()
-    status = "failed" if scenario == Scenario.DECLINE else "succeeded"
     assert refund.status == status
-    assert Charge.objects.filter(kind="refund").count() == 1
-    lost = scenario == Scenario.REQUEST_LOST
-    assert Request.objects.count() == (2 if lost else 1)
+    refunded = [a for a in momo.asked if a["reference_id"] == str(refund.id)]
+    assert len(refunded) == 1
     kinds = Event.objects.filter(type__startswith="refund.").values_list(
         "type", flat=True
     )

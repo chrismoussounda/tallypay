@@ -22,7 +22,7 @@ from merchants import demos
 from payments import processing, service
 from payments.models import Payment
 from provider import embed
-from provider.models import Provider, Scenario
+from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
 from refunds import service as refunds
 from refunds.models import Refund
@@ -165,8 +165,9 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
         "timeline": _timeline(payment, made),
         "entries": _entries(payment, made),
         "hidden_fault": user_of(request).demo_id
-        and payment.status != "pending"
-        and payment.scenario not in Scenario.recoverable(),
+        and Discrepancy.objects.filter(reference=payment.id)
+        .exclude(status=Discrepancy.Status.RESOLVED)
+        .exists(),
         "polled": any(timezone.now() - since < window for since in waiting),
         "phone_link": phone_link,
         "mbongo_url": settings.MBONGO_URL,
@@ -256,12 +257,11 @@ def new_payment(request: HttpRequest) -> HttpResponse:
                 asked["amount"],
                 asked["reference"],
                 asked["scenario"],
-                asked["phone"],
+                phone=asked["phone"],
             )
-            if payment.provider != Provider.SIMULATOR:
-                origin = request.build_absolute_uri("/").rstrip("/")
-                link = embed.phone_link(payment.provider, payment.phone, origin)
-                request.session[f"phone-link {payment.id}"] = link
+            origin = request.build_absolute_uri("/").rstrip("/")
+            link = embed.phone_link(payment.provider, payment.phone, origin)
+            request.session[f"phone-link {payment.id}"] = link
             processing.start(payment)
             record(request, "payment_created", payment.reference)
             return {"id": str(payment.id)}

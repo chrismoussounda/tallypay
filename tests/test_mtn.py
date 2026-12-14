@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -12,6 +13,8 @@ from merchants import keys
 from payments import processing, service
 from payments.models import Payment
 from provider import mtn
+from reconciliation import matching
+from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
 from refunds import service as refunds
 from tasks import queue
@@ -181,3 +184,72 @@ def test_mtn_gives_back_a_refund_of_its_payment(
     refund.refresh_from_db()
     assert refund.status == status
     assert len(momo.asked) == 2
+
+
+def settled(clock: Clock, momo: FakeMtn, answer: str) -> Payment:
+    payment = pay()
+    queue.run_due()
+    momo.statuses[str(payment.id)] = answer
+    clock.run_until_quiet()
+    return payment
+
+
+def found() -> list[str]:
+    return list(Discrepancy.objects.values_list("kind", flat=True))
+
+
+@pytest.mark.django_db
+def test_reconciling_settles_what_mtn_decided_after_the_app_stopped_asking(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    payment = pay()
+    clock.run_until_quiet()
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    matching.run()
+    payment.refresh_from_db()
+    assert payment.status == "pending"
+    clock.now = payment.created_at + matching.STUCK_AFTER + timedelta(minutes=1)
+    matching.run()
+    payment.refresh_from_db()
+    assert payment.status == "succeeded"
+    assert found() == []
+
+
+@pytest.mark.django_db
+def test_money_mtn_took_after_the_payment_failed_is_found(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    payment = settled(clock, momo, "FAILED")
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    matching.run()
+    assert found() == ["after_failure"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("answer", "kinds"), [("SUCCESSFUL", []), ("FAILED", ["missing"])]
+)
+def test_a_paid_payment_is_missing_when_mtn_says_otherwise(
+    clock: Clock, momo: FakeMtn, answer: str, kinds: list[str]
+) -> None:
+    payment = settled(clock, momo, "SUCCESSFUL")
+    momo.statuses[str(payment.id)] = answer
+    clock.now += matching.STATEMENT_LAG + timedelta(minutes=1)
+    matching.run()
+    assert found() == kinds
+
+
+@pytest.mark.django_db
+def test_a_refund_mtn_gave_back_matches(clock: Clock, momo: FakeMtn) -> None:
+    payment = settled(clock, momo, "SUCCESSFUL")
+    refund = refunds.create(payment.id, 4_000)
+    refund_processing.start(refund)
+    queue.run_due()
+    momo.statuses[str(refund.id)] = "SUCCESSFUL"
+    clock.run_until_quiet()
+    clock.now += matching.STATEMENT_LAG + timedelta(minutes=1)
+    matching.run()
+    assert found() == []
+    momo.statuses[str(refund.id)] = "FAILED"
+    matching.run()
+    assert found() == []

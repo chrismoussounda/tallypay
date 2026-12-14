@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from django import forms
+from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import HttpRequest, HttpResponse
@@ -20,7 +21,8 @@ from ledger.models import Entry, Line
 from merchants import demos
 from payments import processing, service
 from payments.models import Payment
-from provider.models import Scenario
+from provider import embed
+from provider.models import Provider, Scenario
 from refunds import processing as refund_processing
 from refunds import service as refunds
 from refunds.models import Refund
@@ -161,6 +163,9 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
         and payment.status != "pending"
         and payment.scenario not in Scenario.recoverable(),
         "polled": any(timezone.now() - since < POLLED for since in waiting),
+        "phone_link": payment.status == "pending"
+        and request.session.get(f"phone-link {payment.id}"),
+        "mbongo_url": settings.MBONGO_URL,
     }
     # Asked for again by itself while something is waiting.
     part = "#live" if request.headers.get("HX-Target") == "live" else ""
@@ -243,8 +248,16 @@ def new_payment(request: HttpRequest) -> HttpResponse:
 
         def action() -> dict[str, Any]:
             payment = service.create(
-                merchant, asked["amount"], asked["reference"], asked["scenario"]
+                merchant,
+                asked["amount"],
+                asked["reference"],
+                asked["scenario"],
+                asked["phone"],
             )
+            if payment.provider != Provider.SIMULATOR:
+                origin = request.build_absolute_uri("/").rstrip("/")
+                link = embed.phone_link(payment.provider, payment.phone, origin)
+                request.session[f"phone-link {payment.id}"] = link
             processing.start(payment)
             record(request, "payment_created", payment.reference)
             return {"id": str(payment.id)}

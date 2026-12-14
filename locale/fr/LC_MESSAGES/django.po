@@ -1099,3 +1099,15 @@ msgstr "Pour les développeurs"
 msgid "Every payment is split in two columns that must match: what the provider holds on one side, the fee and what the shop is owed on the other."
 msgstr "Chaque paiement est réparti en deux colonnes qui doivent s’équilibrer : d’un côté ce que détient le prestataire, de l’autre les frais et ce qui est dû à la boutique."
 
+
+msgid "Payer's phone, MTN or Airtel (optional)"
+msgstr "Téléphone du payeur, MTN ou Airtel (facultatif)"
+
+msgid "Payer's phone"
+msgstr "Téléphone du payeur"
+
+msgid "An operator cannot do this."
+msgstr "Un opérateur ne sait pas faire cela."
+
+msgid "Airtel payments cannot be refunded yet."
+msgstr "Les paiements Airtel ne peuvent pas encore être remboursés."

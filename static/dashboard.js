@@ -56,3 +56,10 @@ document.querySelector(".chart svg")?.addEventListener("pointerleave", () => {
 document
   .querySelector(".tabs [aria-current]")
   ?.scrollIntoView({ block: "nearest", inline: "center" });
+
+document.addEventListener("DOMContentLoaded", () => {
+  const prompt = document.getElementById("phone-prompt");
+  if (prompt && window.Mbongo) {
+    window.Mbongo.phone(prompt.dataset.link, { lang: prompt.dataset.lang });
+  }
+});

@@ -6,6 +6,7 @@ from django.utils.translation import gettext_lazy as _
 from accounts.models import User
 from merchants import demos
 from merchants.models import ApiKey
+from provider import faults
 from provider.models import Scenario
 from refunds.models import Refund
 
@@ -106,7 +107,19 @@ class NewPayment(Simulated):
         max_length=64,
         widget=_text(_("Order 1042"), autocomplete="off"),
     )
-    field_order = ("once", "amount", "reference", "scenario")
+    phone = forms.RegexField(
+        label=_("Payer's phone, MTN or Airtel (optional)"),
+        regex=r"^0[456]\d{7}$",
+        required=False,
+        widget=_text("061234567", inputmode="numeric", autocomplete="off"),
+    )
+    field_order = ("once", "amount", "reference", "phone", "scenario")
+
+    def clean(self) -> dict[str, Any] | None:
+        asked = super().clean()
+        if asked and asked.get("phone") and asked.get("scenario") not in faults.PLAYED:
+            self.add_error("scenario", _("An operator cannot do this."))
+        return asked
 
 
 class NewRefund(Simulated):

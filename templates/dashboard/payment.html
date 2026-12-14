@@ -36,10 +36,12 @@
     <div><dt>{% translate "Received, less the fee" %}</dt><dd>{{ net|francs }}</dd></div>
     <div><dt>{% translate "Refunded" %}</dt><dd>{{ refunded|francs }}</dd></div>
     <div><dt>{% translate "Left to refund" %}</dt><dd>{{ left|francs }}</dd></div>{% endif %}
+    {% if payment.phone %}<div><dt>{% translate "Payer's phone" %}</dt><dd>{{ payment.phone }} · {{ payment.get_provider_display }}</dd></div>{% endif %}
     <div><dt>{% translate "What the simulated provider does" %}</dt><dd>{{ payment.scenario|word }}</dd></div>
     <div class="long"><dt>{% translate "Payment number" %}</dt><dd class="break">{{ payment.id }}</dd></div>
   </dl>
 </section>
 </div>
 {% endpartialdef %}
+{% if phone_link %}<div id="phone-prompt" data-link="{{ phone_link }}" data-lang="{{ LANGUAGE_CODE|slice:':2' }}" hidden></div><script src="{{ mbongo_url }}/_mbongo/embed.js" defer></script>{% endif %}
 {% endblock %}

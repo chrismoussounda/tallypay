@@ -117,8 +117,12 @@ SESSION_COOKIE_SECURE = ON_VERCEL
 SESSION_COOKIE_NAME = "__Host-session" if ON_VERCEL else "session"
 CSRF_COOKIE_NAME = "__Host-csrf" if ON_VERCEL else "csrftoken"
 
+MBONGO_URL = os.environ.get("MBONGO_URL", "http://localhost:8080")
+
 SECURE_CSP = {
     "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, MBONGO_URL],
+    "frame-src": [MBONGO_URL],
     "base-uri": [CSP.NONE],
     "form-action": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
@@ -131,7 +135,6 @@ QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
 QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
 QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
-MBONGO_URL = os.environ.get("MBONGO_URL", "http://localhost:8080")
 MBONGO_TOKEN = os.environ.get("MBONGO_TOKEN", "")
 MTN_SUBSCRIPTION_KEY = os.environ.get("MTN_SUBSCRIPTION_KEY", "")
 MTN_API_USER = os.environ.get("MTN_API_USER", "")

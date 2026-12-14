@@ -4,8 +4,7 @@ from typing import NamedTuple
 
 import httpx
 from django.conf import settings
-from mbongo.testing import Fault, Mbongo, MbongoAdminError
-from mbongo.testing import Operator as MbongoOperator
+from mbongo.testing import Fault, Mbongo, MbongoAdminError, Wallet
 
 from .models import Provider, Scenario
 
@@ -30,7 +29,7 @@ PLAYED = {Scenario.NORMAL, *RULES}
 
 
 class Target(NamedTuple):
-    operator: MbongoOperator
+    operator: Wallet
     operation: str
 
 

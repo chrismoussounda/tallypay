@@ -13,8 +13,7 @@ from provider import airtel, faults, mtn
 from provider.models import Scenario
 
 from .clock import Clock
-from .test_airtel import FakeAirtel
-from .test_mtn import FakeMtn
+from .operators import FakeAirtel, FakeMtn
 
 
 class FakeFaults:

@@ -1,19 +1,14 @@
 import json
 import uuid
-from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.test import Client
-from django.utils import timezone
-from mbongo import AirtelError, AirtelNoAnswerError, AirtelStatus
-from mbongo._core import Answer
 
 from merchants import keys
 from payments import processing, service
 from payments.models import Payment
-from provider import airtel
 from reconciliation import matching
 from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
@@ -21,47 +16,7 @@ from refunds import service as refunds
 from tasks import queue
 
 from .clock import Clock
-
-
-class FakeAirtel:
-    def __init__(self) -> None:
-        self.asked: list[dict[str, Any]] = []
-        self.statuses: dict[str, str] = {}
-        self.silent = 0
-
-    def collect(self, amount: int, phone: str, reference: str, *, id: str) -> str:
-        self.asked.append({"amount": amount, "phone": phone, "id": id})
-        self.statuses[id] = "TIP"
-        if self.silent:
-            self.silent -= 1
-            raise AirtelNoAnswerError(id)
-        return id
-
-    def get_payment(self, id: str) -> AirtelStatus:
-        if id not in self.statuses:
-            raise AirtelError(Answer(200, {}, ""), "payment status")
-        return AirtelStatus(id, self.statuses[id])
-
-    def disburse(self, amount: int, phone: str, reference: str, *, id: str) -> None:
-        self.asked.append({"amount": amount, "phone": phone, "id": id, "out": True})
-        self.statuses[id] = "TIP"
-
-    def get_disbursement(self, id: str) -> AirtelStatus:
-        return self.get_payment(id)
-
-
-@pytest.fixture
-def money(monkeypatch: pytest.MonkeyPatch) -> FakeAirtel:
-    fake = FakeAirtel()
-    monkeypatch.setattr(airtel, "client", lambda: fake)
-    return fake
-
-
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
-    clock = Clock()
-    monkeypatch.setattr(timezone, "now", clock)
-    yield clock
+from .operators import FakeAirtel
 
 
 def pay(phone: str = "051234567") -> Payment:

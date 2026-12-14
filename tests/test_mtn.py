@@ -1,18 +1,12 @@
-from collections.abc import Iterator
 from datetime import timedelta
-from typing import Any
 
 import pytest
 from django.test import Client
-from django.utils import timezone
-from mbongo import MtnDuplicateError, MtnError, MtnNoAnswerError, MtnStatus
-from mbongo._core import Answer
 
 from ledger.models import Entry
 from merchants import keys
 from payments import processing, service
 from payments.models import Payment
-from provider import mtn
 from reconciliation import matching
 from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
@@ -20,54 +14,7 @@ from refunds import service as refunds
 from tasks import queue
 
 from .clock import Clock
-
-
-class FakeMtn:
-    def __init__(self) -> None:
-        self.asked: list[dict[str, Any]] = []
-        self.statuses: dict[str, str] = {}
-        self.silent = 0
-
-    def request_to_pay(
-        self, amount: int, phone: str, external_id: str, **options: Any
-    ) -> str:
-        return self._take({"amount": amount, "phone": phone} | options)
-
-    def refund(self, amount: int, paid: str, external_id: str, **options: Any) -> str:
-        return self._take({"amount": amount, "refunds": paid} | options)
-
-    def _take(self, asked: dict[str, Any]) -> str:
-        reference = asked["reference_id"]
-        self.asked.append(asked)
-        if reference in self.statuses:
-            raise MtnDuplicateError(Answer(409, {}, ""), "request to pay")
-        self.statuses[reference] = "PENDING"
-        if self.silent:
-            self.silent -= 1
-            raise MtnNoAnswerError(reference)
-        return str(reference)
-
-    def get_status(self, *path: str) -> MtnStatus:
-        reference_id = path[-1]
-        if reference_id not in self.statuses:
-            raise MtnError(Answer(404, {}, ""), "request to pay status")
-        status: Any = self.statuses[reference_id]
-        return MtnStatus(reference_id, status, "10000", "XAF")
-
-
-@pytest.fixture
-def momo(monkeypatch: pytest.MonkeyPatch) -> FakeMtn:
-    fake = FakeMtn()
-    monkeypatch.setattr(mtn, "collection", lambda: fake)
-    monkeypatch.setattr(mtn, "disbursement", lambda: fake)
-    return fake
-
-
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
-    clock = Clock()
-    monkeypatch.setattr(timezone, "now", clock)
-    yield clock
+from .operators import FakeMtn
 
 
 def pay() -> Payment:

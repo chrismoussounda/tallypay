@@ -1108,6 +1108,3 @@ msgstr "Téléphone du payeur"
 
 msgid "An operator cannot do this."
 msgstr "Un opérateur ne sait pas faire cela."
-
-msgid "Airtel payments cannot be refunded yet."
-msgstr "Les paiements Airtel ne peuvent pas encore être remboursés."

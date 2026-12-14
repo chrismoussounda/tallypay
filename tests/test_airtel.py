@@ -1,6 +1,7 @@
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -13,6 +14,9 @@ from merchants import keys
 from payments import processing, service
 from payments.models import Payment
 from provider import airtel
+from reconciliation import matching
+from reconciliation.models import Discrepancy
+from refunds import processing as refund_processing
 from refunds import service as refunds
 from tasks import queue
 
@@ -37,6 +41,13 @@ class FakeAirtel:
         if id not in self.statuses:
             raise AirtelError(Answer(200, {}, ""), "payment status")
         return AirtelStatus(id, self.statuses[id])
+
+    def disburse(self, amount: int, phone: str, reference: str, *, id: str) -> None:
+        self.asked.append({"amount": amount, "phone": phone, "id": id, "out": True})
+        self.statuses[id] = "TIP"
+
+    def get_disbursement(self, id: str) -> AirtelStatus:
+        return self.get_payment(id)
 
 
 @pytest.fixture
@@ -124,9 +135,55 @@ def test_a_callback_for_nothing_of_ours_changes_nothing(
     assert answer.status_code == (400 if reference == "not-a-uuid" else 200)
 
 
-@pytest.mark.django_db
-def test_an_airtel_payment_is_not_refunded_yet(money: FakeAirtel) -> None:
+def settled(clock: Clock, money: FakeAirtel, answer: str) -> Payment:
     payment = pay()
-    service.succeed(payment.id)
-    with pytest.raises(refunds.NoOperatorRefund):
-        refunds.create(payment.id, 1_000)
+    queue.run_due()
+    money.statuses[str(payment.id)] = answer
+    clock.run_until_quiet()
+    return payment
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("answer", "status"), [("TS", "succeeded"), ("TF", "failed")])
+def test_airtel_pays_a_refund_back_to_the_payer(
+    clock: Clock, money: FakeAirtel, answer: str, status: str
+) -> None:
+    payment = settled(clock, money, "TS")
+    refund = refunds.create(payment.id, 4_000)
+    refund_processing.start(refund)
+    queue.run_due()
+    assert money.asked[-1] == {
+        "amount": 4_000,
+        "phone": "051234567",
+        "id": str(refund.id),
+        "out": True,
+    }
+    money.statuses[str(refund.id)] = answer
+    clock.run_until_quiet()
+    refund.refresh_from_db()
+    assert refund.status == status
+    assert len(money.asked) == 2
+
+
+@pytest.mark.django_db
+def test_money_taken_after_a_failure_goes_back_through_airtel(
+    clock: Clock, money: FakeAirtel
+) -> None:
+    payment = settled(clock, money, "TF")
+    money.statuses[str(payment.id)] = "TS"
+    matching.run()
+    queue.run_due()
+    back = Discrepancy.objects.get()
+    assert money.asked[-1] == {
+        "amount": 10_000,
+        "phone": "051234567",
+        "id": str(back.id),
+        "out": True,
+    }
+    money.statuses[str(back.id)] = "TS"
+    clock.run_until_quiet()
+    back.refresh_from_db()
+    assert back.status == "resolved"
+    clock.now += matching.STATEMENT_LAG + timedelta(minutes=1)
+    matching.run()
+    assert list(Discrepancy.objects.values_list("kind", flat=True)) == ["after_failure"]

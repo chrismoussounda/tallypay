@@ -146,6 +146,7 @@ MTN_DISBURSEMENT_API_USER = os.environ.get("MTN_DISBURSEMENT_API_USER", "")
 MTN_DISBURSEMENT_API_KEY = os.environ.get("MTN_DISBURSEMENT_API_KEY", "")
 AIRTEL_CLIENT_ID = os.environ.get("AIRTEL_CLIENT_ID", "")
 AIRTEL_CLIENT_SECRET = os.environ.get("AIRTEL_CLIENT_SECRET", "")
+AIRTEL_PIN = os.environ.get("AIRTEL_PIN", "")
 AIRTEL_CALLBACK_KEY = os.environ.get("AIRTEL_CALLBACK_KEY") or None
 
 # Lets webhooks reach a server on this computer.

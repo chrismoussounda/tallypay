@@ -9,7 +9,7 @@ from ledger.models import Account, Entry
 from merchants import demos
 from merchants.models import Merchant
 from payments.models import Payment
-from provider.models import Provider, Scenario
+from provider.models import Scenario
 from webhooks import service as webhooks
 
 from .models import Refund
@@ -25,10 +25,6 @@ class TooMuch(Exception):
 
 class NotEnough(Exception):
     """More than the merchant is owed."""
-
-
-class NoOperatorRefund(Exception):
-    pass
 
 
 class AlreadySettled(Exception):
@@ -64,8 +60,6 @@ def create(
     )
     if payment.status != Payment.Status.SUCCEEDED:
         raise NotRefundable
-    if payment.provider == Provider.AIRTEL:
-        raise NoOperatorRefund
     if amount > payment.amount - refunded(payment):
         raise TooMuch
     if amount > -books.balance(merchant.account):

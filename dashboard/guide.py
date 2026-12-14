@@ -20,6 +20,7 @@ class Step:
     page: str
     query: str
     button: Promise
+    sheet: bool = False
 
 
 STEPS = [
@@ -29,6 +30,7 @@ STEPS = [
         "new-payment",
         "",
         _("Create it"),
+        sheet=True,
     ),
     Step(
         _(
@@ -84,6 +86,7 @@ def steps(demo: Demo) -> dict[str, Any]:
             "who": step.who,
             "url": reverse(step.page) + step.query,
             "button": step.button,
+            "sheet": step.sheet,
         }
         for number, (step, one) in enumerate(zip(STEPS, did, strict=True), start=1)
     ]

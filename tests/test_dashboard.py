@@ -534,10 +534,13 @@ def test_no_sheet_inherits_how_a_waiting_payment_is_replaced() -> None:
         assert text.count('hx-target="#sheet-body"') == wanted, path
 
 
-def test_a_sheet_is_a_whole_page_without_javascript(shop: Shop) -> None:
+def test_a_sheet_opened_by_a_link_shows_over_the_page_behind(shop: Shop) -> None:
     client, path = browser(shop.user("owner")), "/app/payments/new"
     page = client.get(path).content.decode()
-    assert "<title>New payment · TallyPay</title>" in page
+    assert "<title>Payments · TallyPay</title>" in page
+    assert 'open data-behind="/app/payments"' in page
+    assert 'hx-post="/app/payments/new"' in page
+    assert 'class="search" role="search" method="get" action="/app/payments"' in page
     assert "<html" not in client.get(path, headers=HTMX).content.decode()
 
 

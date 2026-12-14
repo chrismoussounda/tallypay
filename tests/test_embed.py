@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -10,7 +11,7 @@ from payments import service
 from payments.models import Payment
 from provider import faults
 
-from .test_dashboard import Shop, browser
+from .test_dashboard import Shop, ago, browser
 
 LINK = "http://mbongo.test/_mbongo/embed/abc"
 
@@ -73,6 +74,20 @@ def test_the_payer_approves_in_a_frame_on_the_payment_page(
     assert f'data-link="{LINK}"' in text
     assert 'src="http://mbongo.test/_mbongo/embed.js"' in text
     assert phone in text
+
+
+def test_a_payment_waiting_on_the_phone_asks_again_while_the_prompt_lives(
+    shop: Shop, mbongo: FakeMbongo
+) -> None:
+    client = browser(shop.user("owner"))
+    with ago(timedelta(minutes=3)):
+        create(shop, "061234567", client=client)
+    made = Payment.objects.get(reference="order-9")
+    assert "every 3s" in client.get(f"/app/payments/{made.id}").content.decode()
+    with ago(timedelta(minutes=7)):
+        create(shop, "061234567", client=client)
+    late = Payment.objects.filter(reference="order-9").exclude(id=made.id).get()
+    assert "every 3s" not in client.get(f"/app/payments/{late.id}").content.decode()
 
 
 def test_a_settled_payment_shows_no_frame(shop: Shop, mbongo: FakeMbongo) -> None:

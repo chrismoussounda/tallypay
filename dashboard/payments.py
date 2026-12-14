@@ -48,6 +48,7 @@ DAYS = 30
 PERIODS = {"7": 7, "30": 30}
 # Old enough that asking every few seconds is no longer worth it.
 POLLED = timedelta(minutes=2)
+PROMPTED = timedelta(minutes=6)
 
 
 @require_safe
@@ -150,6 +151,10 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
     if payment.status == "pending":
         waiting.append(payment.created_at)
     fee = service.fee_on(payment.amount)
+    phone_link = payment.status == "pending" and request.session.get(
+        f"phone-link {payment.id}"
+    )
+    window = PROMPTED if phone_link else POLLED
     context = {
         "payment": payment,
         "refunds": made,
@@ -162,9 +167,8 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
         "hidden_fault": user_of(request).demo_id
         and payment.status != "pending"
         and payment.scenario not in Scenario.recoverable(),
-        "polled": any(timezone.now() - since < POLLED for since in waiting),
-        "phone_link": payment.status == "pending"
-        and request.session.get(f"phone-link {payment.id}"),
+        "polled": any(timezone.now() - since < window for since in waiting),
+        "phone_link": phone_link,
         "mbongo_url": settings.MBONGO_URL,
     }
     # Asked for again by itself while something is waiting.

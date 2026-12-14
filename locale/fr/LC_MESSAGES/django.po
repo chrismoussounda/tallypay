@@ -969,14 +969,14 @@ msgstr "Aucun compte à créer, et l’argent est fictif. Votre boutique est pr�
 msgid "Go on, break a payment"
 msgstr "Allez-y, faites dérailler un paiement"
 
-msgid "Create a payment and pick how the provider will mess it up. 500 francs too much is a good start."
-msgstr "Créez un paiement et choisissez l’erreur que va commettre le prestataire. 500 francs de trop, c’est un bon début."
+msgid "Create a payment and approve it on the payer's phone, or pick what goes wrong: a lost answer, a callback that never comes."
+msgstr "Créez un paiement et approuvez-le sur le téléphone du payeur, ou choisissez ce qui tourne mal : une réponse perdue, un rappel qui ne vient jamais."
 
 msgid "Switch off the shop's server. The webhook fails, waits and tries again. Switch it back on and it gets through."
 msgstr "Coupez le serveur de la boutique. Le webhook échoue, patiente, recommence. Rallumez-le et il finit par passer."
 
-msgid "Change sides and compare with the statement. There are your 500 francs, in red."
-msgstr "Passez de l’autre côté et comparez avec le relevé. Vos 500 francs sont là, en rouge."
+msgid "Change sides and compare with the statement. A payment with 500 francs too much is there, in red."
+msgstr "Passez de l’autre côté et comparez avec le relevé. Un paiement avec 500 francs de trop est là, en rouge."
 
 msgid "Say what to do with them. You can't approve your own idea, so become the second operator and do it."
 msgstr "Dites quoi en faire. Vous ne pouvez pas approuver votre propre proposition : devenez le deuxième opérateur pour le faire."

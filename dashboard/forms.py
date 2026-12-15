@@ -54,7 +54,7 @@ def _scenarios() -> list[tuple[str, Any]]:
 
 def _scenario() -> forms.ChoiceField:
     return forms.ChoiceField(
-        label=_("What the operator does"),
+        label=_("What the provider does"),
         choices=_scenarios(),
         initial=Scenario.NORMAL,
         widget=forms.RadioSelect,

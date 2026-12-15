@@ -331,8 +331,8 @@ msgstr "Reçu, frais déduits"
 msgid "Refunded"
 msgstr "Remboursé"
 
-msgid "What the operator does"
-msgstr "Ce que fait l'opérateur"
+msgid "What the provider does"
+msgstr "Ce que fait le prestataire"
 
 msgid "Payment number"
 msgstr "Numéro du paiement"
@@ -694,8 +694,8 @@ msgstr "Toujours en attente, et pas dans le relevé"
 msgid "Only a payment that succeeded can be refunded."
 msgstr "Seul un paiement réussi peut être remboursé."
 
-msgid "No operator can refund a payment made before MTN and Airtel."
-msgstr "Aucun opérateur ne peut rembourser un paiement fait avant MTN et Airtel."
+msgid "No provider took this payment, so none can refund it."
+msgstr "Aucun prestataire n’a reçu ce paiement : aucun ne peut le rembourser."
 
 msgid "That is more than is left of the payment."
 msgstr "C’est plus que ce qu’il reste à rembourser."

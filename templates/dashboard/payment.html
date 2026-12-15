@@ -37,7 +37,7 @@
     <div><dt>{% translate "Refunded" %}</dt><dd>{{ refunded|francs }}</dd></div>
     <div><dt>{% translate "Left to refund" %}</dt><dd>{{ left|francs }}</dd></div>{% endif %}
     {% if payment.phone %}<div><dt>{% translate "Payer's phone" %}</dt><dd>{{ payment.phone }} · {{ payment.get_provider_display }}</dd></div>{% endif %}
-    <div><dt>{% translate "What the operator does" %}</dt><dd>{{ payment.scenario|word }}</dd></div>
+    <div><dt>{% translate "What the provider does" %}</dt><dd>{{ payment.scenario|word }}</dd></div>
     <div class="long"><dt>{% translate "Payment number" %}</dt><dd class="break">{{ payment.id }}</dd></div>
   </dl>
 </section>

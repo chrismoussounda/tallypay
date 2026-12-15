@@ -378,6 +378,65 @@ def test_a_return_the_operator_does_not_show_is_missing(
     assert (found.operation, found.amount) == ("return", 10_000)
 
 
+def test_the_amount_comes_from_the_operator(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    payment = payments.create(shop, 10_000, "order", phone=PHONE)
+    momo.amounts[str(payment.id)] = 10_500
+    processing.start(payment)
+    go(clock)
+    found = Discrepancy.objects.get()
+    assert (found.kind, found.amount) == ("wrong_amount", 500)
+
+
+def test_a_payment_the_operator_does_not_answer_about_is_not_missing(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    not_there(shop, clock, momo)
+    momo.unreachable = True
+    clock.now += timedelta(hours=9)
+    matching.run()
+    assert not Discrepancy.objects.exists()
+    momo.unreachable = False
+    matching.run()
+    assert Discrepancy.objects.get().kind == "missing"
+
+
+def returning(shop: Merchant, clock: Clock, momo: FakeMtn) -> Discrepancy:
+    """Money given back whose outcome never came."""
+    payment = pay(shop, momo, "FAILED")
+    clock.run_until_quiet()
+    says(momo, payment.id, "SUCCESSFUL")
+    matching.run()
+    momo.unreachable = True
+    clock.run_until_quiet()
+    momo.unreachable = False
+    found = Discrepancy.objects.get()
+    assert found.status == "returning"
+    return found
+
+
+def test_a_return_whose_answer_was_lost_is_settled_by_its_status(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    found = returning(shop, clock, momo)
+    go(clock)
+    found.refresh_from_db()
+    assert (found.status, found.action) == ("resolved", "return")
+    assert totals()["suspense"] == 0
+
+
+def test_a_return_that_failed_unseen_is_opened_again(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    found = returning(shop, clock, momo)
+    says(momo, found.id, "FAILED")
+    matching.run()
+    found.refresh_from_db()
+    assert (found.status, found.action) == ("open", "")
+    assert resolving.allowed(found) == {"credit", "return", "write_off"}
+
+
 def test_a_refund_the_operator_never_got_is_stuck_then_failed(
     shop: Merchant, clock: Clock, momo: FakeMtn
 ) -> None:

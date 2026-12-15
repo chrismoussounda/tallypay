@@ -6,7 +6,7 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from ledger import books
@@ -15,9 +15,11 @@ from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
 from provider import operators
+from provider.backends import NoAnswer
 from provider.models import Kind, Provider
 from refunds import service as refunds
 from refunds.models import Refund
+from tasks.models import Task
 
 from . import resolving
 from .models import Discrepancy, StatementLine
@@ -38,7 +40,7 @@ def run(demo: Merchant | None = None) -> int:
     """
     started = timezone.now()
     only = resolving.references_of(demo) if demo else None
-    _import(only)
+    unsure = _import(only)
     waiting = StatementLine.objects.filter(matched_at=None).order_by("moved_at", "id")
     if only is not None:
         waiting = waiting.filter(reference__in=only)
@@ -49,19 +51,41 @@ def run(demo: Merchant | None = None) -> int:
             # Left for the next run, so that the others are still compared.
             log.exception("Statement line %s was not matched", line_id)
     if demo:
-        _find_missing(started, demo)
+        _find_missing(started, unsure, demo)
     else:
-        _find_missing(started - STATEMENT_LAG)
+        _find_missing(started - STATEMENT_LAG, unsure)
         _find_stuck()
     waiting_for = resolving.of_shops()
     return waiting_for.exclude(status=Discrepancy.Status.RESOLVED).count()
 
 
-def _import(only: Collection[uuid.UUID] | None) -> None:
-    StatementLine.objects.bulk_create(_looked_up(only), ignore_conflicts=True)
+def _import(only: Collection[uuid.UUID] | None) -> set[uuid.UUID]:
+    """Returns what the provider was asked about but did not answer."""
+    lines: list[StatementLine] = []
+    unsure: set[uuid.UUID] = set()
+    now = timezone.now()
+    for kind, reference, booked, provider in _to_look_up(only):
+        try:
+            seen = operators.backend(provider).seen(kind, reference)
+        except NoAnswer:
+            unsure.add(reference)
+            continue
+        if seen.done:
+            amount = booked if seen.amount is None else seen.amount
+            lines.append(
+                StatementLine(
+                    reference=reference, kind=kind, amount=amount, moved_at=now
+                )
+            )
+        elif seen.done is False and kind == Kind.RETURN:
+            resolving.settle_return(reference, False)
+    StatementLine.objects.bulk_create(lines, ignore_conflicts=True)
+    return unsure
 
 
-def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
+def _to_look_up(
+    only: Collection[uuid.UUID] | None,
+) -> list[tuple[Kind, uuid.UUID, int, str]]:
     now = timezone.now()
     asked = Q(created_at__gte=now - LOOKED_BACK) & (
         ~Q(status="pending") | Q(created_at__lt=now - STUCK_AFTER)
@@ -79,12 +103,19 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
         .exclude(id__in=listed)
         .select_related("payment")
     ]
-    returned = Discrepancy.objects.filter(
-        action=Discrepancy.Action.RETURN,
-        status=Discrepancy.Status.RESOLVED,
-        resolved_at__gte=now - LOOKED_BACK,
-        reference__in=operated.values("id"),
-    ).exclude(id__in=listed)
+    trying = Task.objects.filter(
+        kind="return_money", subject=OuterRef("id"), done_at=None
+    )
+    returned = (
+        Discrepancy.objects.filter(
+            action=Discrepancy.Action.RETURN, reference__in=operated.values("id")
+        )
+        .filter(
+            Q(status=Discrepancy.Status.RESOLVED, resolved_at__gte=now - LOOKED_BACK)
+            | Q(status=Discrepancy.Status.RETURNING) & ~Exists(trying)
+        )
+        .exclude(id__in=listed)
+    )
     if only is not None:
         returned = returned.filter(id__in=only)
     backs = list(returned)
@@ -93,13 +124,8 @@ def _looked_up(only: Collection[uuid.UUID] | None) -> list[StatementLine]:
             "id", "provider"
         )
     )
-    found += [
+    return found + [
         (Kind.RETURN, back.id, back.amount, paid_by[back.reference]) for back in backs
-    ]
-    return [
-        StatementLine(reference=reference, kind=kind, amount=amount, moved_at=now)
-        for kind, reference, amount, provider in found
-        if operators.backend(provider).outcome(kind, reference)
     ]
 
 
@@ -181,27 +207,41 @@ def _close_those_explained(line: StatementLine) -> None:
             _report(Discrepancy.Kind.LATE, line, -found.amount)
 
 
-def _find_missing(before: datetime, demo: Merchant | None = None) -> None:
+def _find_missing(
+    before: datetime, unsure: Collection[uuid.UUID], demo: Merchant | None = None
+) -> None:
     payments_of = {"merchant": demo} if demo else {}
     refunds_of = {"payment__merchant": demo} if demo else {}
     listed = StatementLine.objects.values("reference")
-    for payment in Payment.objects.filter(
-        **payments_of,
-        status=Payment.Status.SUCCEEDED,
-        entry__created_at__lt=before,
-    ).exclude(id__in=listed):
+    for payment in (
+        Payment.objects.filter(
+            **payments_of,
+            status=Payment.Status.SUCCEEDED,
+            entry__created_at__lt=before,
+        )
+        .exclude(id__in=listed)
+        .exclude(id__in=unsure)
+    ):
         _notice(Discrepancy.Kind.MISSING, payment.id, Kind.CHARGE, -payment.amount)
-    for refund in Refund.objects.filter(
-        **refunds_of, status=Refund.Status.SUCCEEDED, settled_at__lt=before
-    ).exclude(id__in=listed):
+    for refund in (
+        Refund.objects.filter(
+            **refunds_of, status=Refund.Status.SUCCEEDED, settled_at__lt=before
+        )
+        .exclude(id__in=listed)
+        .exclude(id__in=unsure)
+    ):
         _notice(Discrepancy.Kind.MISSING, refund.id, Kind.REFUND, refund.amount)
     if demo:
         return
-    for returned in Discrepancy.objects.filter(
-        action=Discrepancy.Action.RETURN,
-        status=Discrepancy.Status.RESOLVED,
-        resolved_at__lt=before,
-    ).exclude(id__in=listed):
+    for returned in (
+        Discrepancy.objects.filter(
+            action=Discrepancy.Action.RETURN,
+            status=Discrepancy.Status.RESOLVED,
+            resolved_at__lt=before,
+        )
+        .exclude(id__in=listed)
+        .exclude(id__in=unsure)
+    ):
         _notice(Discrepancy.Kind.MISSING, returned.id, Kind.RETURN, returned.amount)
 
 

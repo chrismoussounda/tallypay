@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from django.test import Client, override_settings
 
+from idempotency.models import IdempotencyRecord
 from payments import service
 from payments.models import Payment
 
@@ -51,6 +52,21 @@ def test_the_payer_approves_in_a_frame_on_the_payment_page(
     assert f'data-link="{LINK}"' in text
     assert 'src="http://mbongo.test/_mbongo/embed.js"' in text
     assert phone in text
+
+
+def test_the_link_is_asked_once_the_form_is_answered(
+    shop: Shop, mbongo: FakeMbongo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answered: list[bool] = []
+    asked = mbongo.phone_link
+
+    def phone_link(*args: Any) -> Any:
+        answered.append(IdempotencyRecord.objects.exclude(response={}).exists())
+        return asked(*args)
+
+    monkeypatch.setattr(mbongo, "phone_link", phone_link)
+    create(shop, "061234567")
+    assert answered == [True]
 
 
 def test_a_payment_waiting_on_the_phone_asks_again_while_the_prompt_lives(

@@ -260,9 +260,6 @@ def new_payment(request: HttpRequest) -> HttpResponse:
                 asked["scenario"],
                 phone=asked["phone"],
             )
-            origin = request.build_absolute_uri("/").rstrip("/")
-            link = embed.phone_link(payment.provider, payment.phone, origin)
-            request.session[f"phone-link {payment.id}"] = link
             processing.start(payment)
             record(request, "payment_created", payment.reference)
             return {"id": str(payment.id)}
@@ -274,8 +271,19 @@ def new_payment(request: HttpRequest) -> HttpResponse:
         except demos.UsedUp:
             form.add_error(None, str(DEMO_USED_UP))
         else:
+            _ask_phone_link(request, made["id"])
             return done(request, _("Payment created."), "payment", made["id"])
     return _form(request, "dashboard/new_payment.html", form)
+
+
+def _ask_phone_link(request: HttpRequest, payment_id: str) -> None:
+    # Outside once(), so that no lock is held while Mbongo answers.
+    key = f"phone-link {payment_id}"
+    if key in request.session:
+        return
+    payment = Payment.objects.get(id=payment_id)
+    origin = request.build_absolute_uri("/").rstrip("/")
+    request.session[key] = embed.phone_link(payment.provider, payment.phone, origin)
 
 
 @require_http_methods(["GET", "POST"])

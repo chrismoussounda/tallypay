@@ -14,7 +14,7 @@ from mbongo import (
     MtnStatus,
 )
 
-from .backends import NoAnswer, Order
+from .backends import NoAnswer, Order, Refused, Seen, refused
 from .models import Kind
 
 log = logging.getLogger(__name__)
@@ -83,14 +83,28 @@ class MtnBackend:
             raise NoAnswer from error
         except MtnError as error:
             log.warning("MTN refused %s: %s", order.reference, error)
+            if refused(error.status, error.outcome_unknown):
+                raise Refused from error
             raise NoAnswer from error
 
     def outcome(self, kind: str, reference: uuid.UUID) -> bool | None:
         try:
-            status = _status(kind, reference).status
-        except (MtnError, MtnNoAnswerError):
+            return self.seen(kind, reference).done
+        except NoAnswer:
             return None
-        return FINAL.get(status)
+
+    def seen(self, kind: str, reference: uuid.UUID) -> Seen:
+        try:
+            status = _status(kind, reference)
+        except MtnNoAnswerError as error:
+            raise NoAnswer from error
+        except MtnError as error:
+            if error.status == 404:
+                return Seen(False)
+            raise NoAnswer from error
+        done = FINAL.get(status.status)
+        amount = int(status.amount) if done and status.amount.isdigit() else None
+        return Seen(done, amount)
 
     def knows(self, kind: str, reference: uuid.UUID) -> bool:
         try:

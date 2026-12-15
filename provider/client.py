@@ -8,7 +8,7 @@ from datetime import timedelta
 from tasks import queue
 from tasks.models import Task
 
-from .backends import Backend, NoAnswer, Order
+from .backends import Backend, NoAnswer, Order, Refused
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,9 @@ def process(
         try:
             backend.ask(order)
         except NoAnswer:
+            return
+        except Refused:
+            settle(subject, False)
             return
     paid = backend.outcome(order.kind, subject)
     if paid is not None:

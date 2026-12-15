@@ -9,6 +9,9 @@ from django.test import Client
 from merchants import keys
 from payments import processing, service
 from payments.models import Payment
+from provider.airtel import AirtelBackend
+from provider.backends import NoAnswer, Order
+from provider.models import Kind
 from reconciliation import matching
 from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
@@ -142,3 +145,15 @@ def test_money_taken_after_a_failure_goes_back_through_airtel(
     clock.now += matching.STATEMENT_LAG + timedelta(minutes=1)
     matching.run()
     assert list(Discrepancy.objects.values_list("kind", flat=True)) == ["after_failure"]
+
+
+def test_a_payout_without_the_app_s_pin_is_not_sent(
+    money: FakeAirtel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def pinless(*args: Any, **kwargs: Any) -> None:
+        raise ValueError("this call needs the app's pin")
+
+    monkeypatch.setattr(money, "disburse", pinless)
+    order = Order(Kind.REFUND, uuid.uuid4(), 5_000, {"phone": "051234567"})
+    with pytest.raises(NoAnswer):
+        AirtelBackend().ask(order)

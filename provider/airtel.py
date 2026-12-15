@@ -5,7 +5,7 @@ from functools import cache
 from django.conf import settings
 from mbongo import Airtel, AirtelError, AirtelNoAnswerError, AirtelStatus
 
-from .backends import NoAnswer, Order
+from .backends import NoAnswer, Order, Refused, Seen, refused
 from .models import Kind
 
 log = logging.getLogger(__name__)
@@ -49,14 +49,25 @@ class AirtelBackend:
             raise NoAnswer from error
         except AirtelError as error:
             log.warning("Airtel refused %s: %s", order.reference, error)
+            if refused(error.status, error.outcome_unknown):
+                raise Refused from error
+            raise NoAnswer from error
+        except ValueError as error:
+            log.error("Airtel cannot be asked for %s: %s", order.reference, error)
             raise NoAnswer from error
 
     def outcome(self, kind: str, reference: uuid.UUID) -> bool | None:
         try:
-            status = _status(kind, reference).status
-        except (AirtelError, AirtelNoAnswerError):
+            return self.seen(kind, reference).done
+        except NoAnswer:
             return None
-        return FINAL.get(status)
+
+    def seen(self, kind: str, reference: uuid.UUID) -> Seen:
+        """Airtel's status carries no amount."""
+        try:
+            return Seen(FINAL.get(_status(kind, reference).status))
+        except (AirtelError, AirtelNoAnswerError) as error:
+            raise NoAnswer from error
 
     def knows(self, kind: str, reference: uuid.UUID) -> bool:
         try:

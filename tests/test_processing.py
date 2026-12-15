@@ -95,6 +95,31 @@ def test_an_operator_that_never_answers_leaves_the_payment_pending(
     assert len(momo.asked) == len(client.RETRIES) + 1
 
 
+@pytest.mark.django_db
+def test_a_payment_the_operator_refuses_fails_at_once(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    momo.refusing = 400
+    payment = pay(momo)
+    clock.run_until_quiet()
+    payment.refresh_from_db()
+    assert payment.status == "failed"
+    assert len(momo.asked) == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("code", [401, 429])
+def test_a_refusal_that_says_nothing_of_the_payment_is_tried_again(
+    clock: Clock, momo: FakeMtn, code: int
+) -> None:
+    momo.refusing = code
+    payment = pay(momo)
+    clock.run_until_quiet()
+    payment.refresh_from_db()
+    assert payment.status == "pending"
+    assert len(momo.asked) == len(client.RETRIES) + 1
+
+
 class Crash(Exception):
     pass
 

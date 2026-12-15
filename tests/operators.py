@@ -27,8 +27,11 @@ class FakeMtn:
         self.asked: list[dict[str, Any]] = []
         self.statuses: dict[str, str] = {}
         self.outcomes: dict[str, str] = {}
+        self.amounts: dict[str, int] = {}
         self.default = "PENDING"
         self.silent = 0
+        self.refusing = 0
+        self.unreachable = False
 
     def request_to_pay(
         self, amount: int, phone: str, external_id: str, **options: Any
@@ -43,6 +46,9 @@ class FakeMtn:
         self.asked.append(asked)
         if reference in self.statuses:
             raise MtnDuplicateError(Answer(409, {}, ""), "request to pay")
+        if self.refusing:
+            raise MtnError(Answer(self.refusing, {}, ""), "request to pay")
+        self.amounts.setdefault(reference, asked["amount"])
         self.statuses[reference] = self.outcomes.get(reference, self.default)
         if self.silent:
             self.silent -= 1
@@ -51,10 +57,13 @@ class FakeMtn:
 
     def get_status(self, *path: str) -> MtnStatus:
         reference_id = path[-1]
+        if self.unreachable:
+            raise MtnNoAnswerError(reference_id)
         if reference_id not in self.statuses:
             raise MtnError(Answer(404, {}, ""), "request to pay status")
         status: Any = self.statuses[reference_id]
-        return MtnStatus(reference_id, status, "10000", "XAF")
+        amount = str(self.amounts.get(reference_id, ""))
+        return MtnStatus(reference_id, status, amount, "XAF")
 
 
 class FakeAirtel:

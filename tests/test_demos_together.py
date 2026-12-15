@@ -38,7 +38,8 @@ def test_a_payment_and_a_refund_at_the_same_time_do_not_block_each_other(
     together: Together,
 ) -> None:
     merchant = opening.open_one("a").merchant
-    paid = merchant.payments.get(reference="CMD-1001")
+    paid = payments.create(merchant, 5_000, "y", phone=PHONE)
+    payments.succeed(paid.id)
     turns = itertools.cycle([True, False])
 
     def act() -> None:

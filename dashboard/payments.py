@@ -22,6 +22,7 @@ from merchants import demos
 from payments import processing, service
 from payments.models import Payment
 from provider import embed
+from provider.models import Provider
 from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
 from refunds import service as refunds
@@ -160,6 +161,7 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
         "refunds": made,
         "refunded": refunded,
         "left": payment.amount - refunded if payment.status == "succeeded" else 0,
+        "operated": payment.provider in Provider.values,
         "fee": fee,
         "net": payment.amount - fee,
         "timeline": _timeline(payment, made),

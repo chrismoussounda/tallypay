@@ -15,7 +15,7 @@ from merchants import demos, keys
 from merchants.models import Demo, Merchant
 from payments import service as payments
 from payments.models import Payment, PaymentEvent
-from provider.models import Kind, operator_of
+from provider.models import Kind
 from reconciliation import matching
 from reconciliation.models import StatementLine
 from tasks import queue
@@ -45,7 +45,6 @@ SAMPLE = [
     (2, 31_000, "CMD-1012", True),
     (1, 47_000, "CMD-1013", True),
 ]
-PAYER = "060000001"
 OVERCHARGED = "CMD-1008"
 TOO_MUCH = 500
 
@@ -99,13 +98,15 @@ def open_one(address: str) -> Demo:
 def _sample(
     merchant: Merchant, at: datetime, amount: int, reference: str, paid: bool
 ) -> None:
-    """Without the operator's delays, nor what wakes the app."""
+    """Without the operator's delays, nor what wakes the app.
+
+    No operator holds them, so nothing is ever asked of one about them.
+    """
     payment = Payment.objects.create(
         merchant=merchant,
         amount=amount,
         reference=reference,
-        provider=operator_of(PAYER),
-        phone=PAYER,
+        provider="",
         created_at=at,
     )
     payment.events.create(kind=PaymentEvent.Kind.CREATED, created_at=at)

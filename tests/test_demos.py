@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from django.test import Client, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Action, User
@@ -157,9 +158,10 @@ def test_payments_refunds_and_replays_are_counted(
     client = visit()
     demo = Demo.objects.get()
     assert new_payment(client).status_code == 302
-    payment = demo.merchant.payments.get(reference="CMD-1001")
+    payment = demo.merchant.payments.exclude(reference__startswith="CMD-").get()
+    payments.succeed(payment.id)
     refunds.create(payment.id, 100)
-    delivery = Delivery.objects.get()
+    delivery = Delivery.objects.filter(event__type="refund.created").get()
     Delivery.objects.update(status="failed")
     webhooks.replay(delivery.id)
     demo.refresh_from_db()
@@ -472,9 +474,20 @@ def test_the_books_and_the_statement_are_shown_side_by_side() -> None:
     rows = client.get("/app/discrepancies").context["discrepancies"]
     shown = {row.paid.reference: (row.ours, row.theirs, row.amount) for row in rows}
     assert shown == {"CMD-1008": (20_000, 20_500, 500)}
+    assert resolving.allowed(rows[0]) == {"credit", "write_off"}
     for row in rows:
         page = client.get(f"/app/discrepancies/{row.id}").content.decode()
         assert row.paid.reference in page
+
+
+def test_the_sample_payments_are_never_sent_to_an_operator(momo: FakeMtn) -> None:
+    client = visit()
+    sample = Payment.objects.get(reference="CMD-1013")
+    page = client.get(reverse("payment", args=[sample.id])).content.decode()
+    assert reverse("new-refund", args=[sample.id]) not in page
+    with pytest.raises(refunds.NoOperator):
+        refunds.create(sample.id, 1_000)
+    assert not momo.asked
 
 
 def test_crafted_input_is_refused() -> None:

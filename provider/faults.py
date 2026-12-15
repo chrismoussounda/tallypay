@@ -6,7 +6,7 @@ import httpx
 from django.conf import settings
 from mbongo.testing import Fault, Mbongo, MbongoAdminError, Wallet
 
-from .models import Provider, Scenario
+from .models import Kind, Provider, Scenario
 
 log = logging.getLogger(__name__)
 
@@ -26,14 +26,13 @@ RULES: dict[str, Rule] = {
 }
 
 
-class Target(NamedTuple):
-    operator: Wallet
-    operation: str
+WALLETS: dict[Provider, Wallet] = {Provider.MTN: "mtn", Provider.AIRTEL: "airtel"}
 
-
-TARGETS = {
-    Provider.MTN: Target("mtn", "requesttopay"),
-    Provider.AIRTEL: Target("airtel", "collection"),
+OPERATIONS: dict[tuple[str, Kind], str] = {
+    (Provider.MTN, Kind.CHARGE): "requesttopay",
+    (Provider.MTN, Kind.REFUND): "refund",
+    (Provider.AIRTEL, Kind.CHARGE): "collection",
+    (Provider.AIRTEL, Kind.REFUND): "disbursement",
 }
 
 
@@ -42,7 +41,9 @@ def mbongo() -> Mbongo:
     return Mbongo(settings.MBONGO_URL, settings.MBONGO_TOKEN)
 
 
-def client_of(provider: Provider) -> str:
+def client_of(provider: Provider, kind: Kind) -> str:
+    if provider == Provider.MTN and kind == Kind.REFUND:
+        return str(settings.MTN_DISBURSEMENT_API_USER)
     if provider == Provider.MTN:
         return str(settings.MTN_API_USER)
     return str(settings.AIRTEL_CLIENT_ID)
@@ -52,18 +53,28 @@ def number_of(provider: Provider, phone: str) -> str:
     return f"242{phone}" if provider == Provider.MTN else phone
 
 
-def arrange(provider: str, phone: str, scenario: str) -> None:
+def _phone_of(provider: Provider, kind: Kind, phone: str) -> str | None:
+    # An MTN refund names only the payment it pays back, and Mbongo matches a call
+    # without a number only to rules without one.
+    if provider == Provider.MTN and kind == Kind.REFUND:
+        return None
+    return number_of(provider, phone)
+
+
+def arrange(
+    provider: str, phone: str, scenario: str, kind: Kind = Kind.CHARGE
+) -> None:
     rule = RULES.get(scenario)
-    target = TARGETS.get(Provider(provider))
-    if rule is None or target is None:
+    operation = OPERATIONS.get((provider, kind))
+    if rule is None or operation is None:
         return
     try:
         mbongo().faults.add(
-            target.operator,
+            WALLETS[Provider(provider)],
             rule.fault,
-            client=client_of(Provider(provider)),
-            operation="callback" if rule.on_callback else target.operation,
-            phone=number_of(Provider(provider), phone),
+            client=client_of(Provider(provider), kind),
+            operation="callback" if rule.on_callback else operation,
+            phone=_phone_of(Provider(provider), kind, phone),
             delay_seconds=rule.delay_seconds,
         )
     except (MbongoAdminError, httpx.HTTPError) as error:

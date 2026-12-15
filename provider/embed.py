@@ -10,12 +10,12 @@ log = logging.getLogger(__name__)
 
 
 def phone_link(provider: str, phone: str, origin: str) -> str | None:
-    target = faults.TARGETS.get(Provider(provider))
-    if target is None:
+    wallet = faults.WALLETS.get(Provider(provider))
+    if wallet is None:
         return None
     number = faults.number_of(Provider(provider), phone)
     try:
-        return faults.mbongo().phone_link(target.operator, number, origin).url
+        return faults.mbongo().phone_link(wallet, number, origin).url
     except (MbongoAdminError, httpx.HTTPError) as error:
         log.warning("Mbongo gave no phone link for %s: %s", phone, error)
         return None

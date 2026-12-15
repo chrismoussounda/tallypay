@@ -11,6 +11,8 @@ from merchants import keys
 from payments import processing, service
 from provider import airtel, faults, mtn
 from provider.models import Scenario
+from refunds import processing as refund_processing
+from refunds import service as refunds
 
 from .clock import Clock
 from .operators import FakeAirtel, FakeMtn
@@ -38,6 +40,7 @@ def rules(monkeypatch: pytest.MonkeyPatch) -> FakeFaults:
     monkeypatch.setattr(faults, "mbongo", lambda: fake)
     momo, money = FakeMtn(), FakeAirtel()
     monkeypatch.setattr(mtn, "collection", lambda: momo)
+    monkeypatch.setattr(mtn, "disbursement", lambda: momo)
     monkeypatch.setattr(airtel, "client", lambda: money)
     return fake.faults
 
@@ -91,6 +94,42 @@ def test_a_scenario_becomes_one_mbongo_rule_for_the_payer(
     pay(phone, scenario)
     clock.run_until_quiet()
     assert rules.added == [rule]
+
+
+@pytest.mark.django_db
+@override_settings(MTN_DISBURSEMENT_API_USER="mtn-payouts", AIRTEL_CLIENT_ID="app")
+@pytest.mark.parametrize(
+    ("phone", "operator", "client", "operation", "number"),
+    [
+        ("061234567", "mtn", "mtn-payouts", "refund", None),
+        ("051234567", "airtel", "app", "disbursement", "051234567"),
+    ],
+)
+def test_a_refund_scenario_becomes_one_mbongo_rule_for_the_payer(
+    clock: Clock,
+    rules: FakeFaults,
+    phone: str,
+    operator: str,
+    client: str,
+    operation: str,
+    number: str | None,
+) -> None:
+    shop = keys.create_merchant("Shop")
+    payment = service.create(shop, 10_000, "order", Scenario.NORMAL, phone=phone)
+    service.succeed(payment.id)
+    refund = refunds.create(payment.id, 4_000, Scenario.ANSWER_LOST, "requested")
+    refund_processing.start(refund)
+    clock.run_until_quiet()
+    assert rules.added == [
+        {
+            "operator": operator,
+            "fault": "answer_lost",
+            "client": client,
+            "operation": operation,
+            "phone": number,
+            "delay_seconds": None,
+        }
+    ]
 
 
 @pytest.mark.django_db

@@ -4,7 +4,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from provider import backends, client, operators
+from provider import backends, client, faults, operators
 from provider.backends import Order
 from provider.models import Kind
 from tasks import queue
@@ -30,6 +30,10 @@ def _process(refund_id: uuid.UUID, attempt: int) -> None:
         "phone": refund.payment.phone,
     }
     order = Order(Kind.REFUND, refund.id, refund.amount, details)
+    if attempt == 1:
+        faults.arrange(
+            refund.payment.provider, refund.payment.phone, refund.scenario, Kind.REFUND
+        )
     backend = operators.backend(refund.payment.provider)
     client.process("process_refund", attempt, backend, order, settle)
 

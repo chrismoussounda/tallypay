@@ -485,6 +485,8 @@ def test_the_sample_payments_are_never_sent_to_an_operator(momo: FakeMtn) -> Non
     sample = Payment.objects.get(reference="CMD-1013")
     page = client.get(reverse("payment", args=[sample.id])).content.decode()
     assert reverse("new-refund", args=[sample.id]) not in page
+    assert "Left to refund" not in page
+    assert "What the provider does" not in page
     with pytest.raises(refunds.NoOperator):
         refunds.create(sample.id, 1_000)
     assert not momo.asked

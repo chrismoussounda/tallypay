@@ -9,7 +9,7 @@ from django.utils.translation import gettext_lazy as _
 
 from merchants.models import Demo
 from reconciliation import resolving
-from reconciliation.models import Discrepancy, StatementLine
+from reconciliation.models import Discrepancy
 from webhooks.models import Delivery
 
 
@@ -73,7 +73,8 @@ def steps(demo: Demo) -> dict[str, Any]:
         Delivery.objects.filter(
             endpoint__merchant=demo.merchant, status="delivered"
         ).exists(),
-        StatementLine.objects.filter(reference__in=made.values("id")).exists(),
+        demo.compared_at is not None
+        and made.filter(created_at__lt=demo.compared_at).exists(),
         found.filter(status="resolved")
         .exclude(approved_by__in=["", resolving.POLICY])
         .exists(),

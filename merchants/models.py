@@ -30,6 +30,7 @@ class Demo(models.Model):
     used = models.PositiveIntegerField(default=0)
     # Whether its test server answers, or is down.
     inbox_works = models.BooleanField(default=True)
+    compared_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     closed_at = models.DateTimeField(null=True, blank=True)
 

@@ -59,6 +59,17 @@ def test_becoming_someone_never_leaves_the_app(going: str) -> None:
     assert answer["Location"] == "/app/"
 
 
+def test_comparing_after_a_payment_ends_step_three_even_while_it_waits() -> None:
+    client = visit()
+    demo = Demo.objects.get()
+    become(client, "proposer")
+    client.post("/app/demo/reconcile")
+    payments.create(demo.merchant, 5_000, "x", phone=PHONE)
+    assert guide.steps(Demo.objects.get())["steps"][2]["did"] is False
+    client.post("/app/demo/reconcile")
+    assert guide.steps(Demo.objects.get())["steps"][2]["did"] is True
+
+
 def test_the_last_step_is_operator_twos_once_a_fix_is_proposed(momo: FakeMtn) -> None:
     client = visit()
     demo = Demo.objects.get()
@@ -70,6 +81,7 @@ def test_the_last_step_is_operator_twos_once_a_fix_is_proposed(momo: FakeMtn) ->
     )
     become(client, "proposer")
     client.post("/app/demo/reconcile")
+    demo.refresh_from_db()
     current: Any = guide.steps(demo)["current"]
     found = resolving.seen_by(user_of(client)).get()
     assert (current["number"], current["who"]) == (4, "proposer")

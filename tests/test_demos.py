@@ -443,6 +443,7 @@ def test_the_guide_ticks_what_was_done(momo: FakeMtn) -> None:
     demo = Demo.objects.get()
 
     def did() -> list[bool]:
+        demo.refresh_from_db()
         return [step["did"] for step in guide.steps(demo)["steps"]]
 
     other = opening.open_one("b").merchant

@@ -5,7 +5,11 @@
     <span class="tally{% if guide.all %} all{% endif %}" aria-hidden="true">{% for step in guide.steps %}<i{% if step.did %} class="did"{% endif %}></i>{% endfor %}</span>
     {% if guide.current %}
     <p id="step-now"><strong>{% blocktranslate with n=guide.current.number total=guide.count %}Step {{ n }} of {{ total }}{% endblocktranslate %}</strong> · {{ guide.current.text }}</p>
-    {% if guide.current.who == me %}
+    {% if guide.current.who == me and guide.current.action %}
+    <form method="post" action="{{ guide.current.action }}">{% csrf_token %}
+      <button class="small">{{ guide.current.button }}</button>
+    </form>
+    {% elif guide.current.who == me %}
     <a class="button small" href="{{ guide.current.url }}"{% if guide.current.sheet %} hx-get="{{ guide.current.url }}" hx-target="#sheet-body" hx-swap="innerHTML"{% endif %}>{{ guide.current.button }}</a>
     {% else %}
     <form method="post" action="{% url 'become' %}">{% csrf_token %}

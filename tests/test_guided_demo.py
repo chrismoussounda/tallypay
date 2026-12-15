@@ -70,6 +70,23 @@ def test_comparing_after_a_payment_ends_step_three_even_while_it_waits() -> None
     assert guide.steps(Demo.objects.get())["steps"][2]["did"] is True
 
 
+def test_operator_one_compares_from_the_third_step_button(momo: FakeMtn) -> None:
+    client = visit()
+    demo = Demo.objects.get()
+    payment = payments.create(demo.merchant, 5_000, "x", phone=PHONE)
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    payments.succeed(payment.id)
+    webhooks._record(
+        Delivery.objects.get(endpoint__merchant=demo.merchant).id, 1, 204, ""
+    )
+    become(client, "proposer")
+    page = client.get("/app/discrepancies").content.decode()
+    assert "Step 3 of 4" in page
+    stepper = page.split('class="stepper"', 1)[1].split("</section>", 1)[0]
+    assert 'action="/app/demo/reconcile"' in stepper
+    assert 'href="/app/discrepancies"' not in stepper
+
+
 def test_the_last_step_is_operator_twos_once_a_fix_is_proposed(momo: FakeMtn) -> None:
     client = visit()
     demo = Demo.objects.get()

@@ -21,6 +21,8 @@ class Step:
     query: str
     button: Promise
     sheet: bool = False
+    # Posted when the visitor already is who the step needs.
+    action: str = ""
 
 
 STEPS = [
@@ -48,6 +50,7 @@ STEPS = [
         "discrepancies",
         "",
         _("Compare as operator 1"),
+        action="reconcile",
     ),
     Step(
         _("Propose a solution, then become operator 2 to approve it."),
@@ -88,6 +91,7 @@ def steps(demo: Demo) -> dict[str, Any]:
             "url": reverse(step.page) + step.query,
             "button": step.button,
             "sheet": step.sheet,
+            "action": reverse(step.action) if step.action else "",
         }
         for number, (step, one) in enumerate(zip(STEPS, did, strict=True), start=1)
     ]

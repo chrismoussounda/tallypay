@@ -91,13 +91,23 @@ def steps(demo: Demo) -> dict[str, Any]:
         for number, (step, one) in enumerate(zip(STEPS, did, strict=True), start=1)
     ]
     current = next((one for one in listed if not one["did"]), None)
-    # Once a fix is proposed, the last step is operator 2's.
-    if (
-        current is not None
-        and current["number"] == len(STEPS)
-        and found.filter(status=Discrepancy.Status.PROPOSED).exists()
-    ):
-        current = {**current, "who": "approver", "button": _("Approve as operator 2")}
+    if current is not None and current["number"] == len(STEPS):
+        proposed = found.filter(status=Discrepancy.Status.PROPOSED).first()
+        if proposed is not None:
+            # Once a fix is proposed, the last step is operator 2's.
+            current = {
+                **current,
+                "who": "approver",
+                "button": _("Approve as operator 2"),
+                "url": reverse("discrepancy", args=[proposed.id]),
+            }
+        else:
+            opened = found.filter(status=Discrepancy.Status.OPEN).first()
+            if opened is not None:
+                current = {
+                    **current,
+                    "url": reverse("discrepancy", args=[opened.id]),
+                }
     return {
         "steps": listed,
         "count": len(STEPS),

@@ -71,13 +71,15 @@ def test_the_last_step_is_operator_twos_once_a_fix_is_proposed(momo: FakeMtn) ->
     become(client, "proposer")
     client.post("/app/demo/reconcile")
     current: Any = guide.steps(demo)["current"]
-    assert (current["number"], current["who"]) == (4, "proposer")
     found = resolving.seen_by(user_of(client)).get()
+    assert (current["number"], current["who"]) == (4, "proposer")
+    assert current["url"] == f"/app/discrepancies/{found.id}"
     client.post(
         f"/app/discrepancies/{found.id}/propose", {"action": "credit", "note": "x"}
     )
     current = guide.steps(demo)["current"]
     assert (current["number"], current["who"]) == (4, "approver")
+    assert current["url"] == f"/app/discrepancies/{found.id}"
     assert (
         'name="who" value="approver"'
         in client.get("/app/discrepancies").content.decode()

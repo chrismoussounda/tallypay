@@ -5,7 +5,7 @@ import pytest
 from django.test import Client, override_settings
 from django.utils import timezone
 from mbongo._core import Answer
-from mbongo.testing import MbongoAdminError
+from mbongo.testing import FaultRule, MbongoAdminError
 
 from merchants import keys
 from payments import processing, service
@@ -21,12 +21,21 @@ from .operators import FakeAirtel, FakeMtn
 class FakeFaults:
     def __init__(self) -> None:
         self.added: list[dict[str, Any]] = []
+        self.held: list[FaultRule] = []
         self.down = False
 
     def add(self, operator: str, fault: str, **options: Any) -> None:
         if self.down:
             raise MbongoAdminError(Answer(503, {}, ""), "fault rule")
         self.added.append({"operator": operator, "fault": fault} | options)
+
+    def list(self) -> list[FaultRule]:
+        if self.down:
+            raise MbongoAdminError(Answer(503, {}, ""), "fault rules")
+        return list(self.held)
+
+    def remove(self, id: int) -> None:
+        self.held = [rule for rule in self.held if rule.id != id]
 
 
 class FakeMbongo:
@@ -130,6 +139,26 @@ def test_a_refund_scenario_becomes_one_mbongo_rule_for_the_payer(
             "delay_seconds": None,
         }
     ]
+
+
+PAYER = "242061234567"
+
+
+@pytest.mark.django_db
+@override_settings(MTN_API_USER="mtn-user")
+def test_a_new_scenario_drops_the_payers_unused_rules_first(
+    clock: Clock, rules: FakeFaults
+) -> None:
+    rules.held = [
+        FaultRule(1, "mtn", "callback_never", 1, "mtn-user", "callback", PAYER),
+        FaultRule(2, "mtn", "slow", 1, "mtn-user", "requesttopay", "242069999999"),
+        FaultRule(3, "mtn", "slow", 1, "other-app", "requesttopay", PAYER),
+        FaultRule(4, "airtel", "slow", 1, "mtn-user", "collection", PAYER),
+    ]
+    pay("061234567", Scenario.ANSWER_LOST)
+    clock.run_until_quiet()
+    assert [rule.id for rule in rules.held] == [2, 3, 4]
+    assert [rule["fault"] for rule in rules.added] == ["answer_lost"]
 
 
 @pytest.mark.django_db

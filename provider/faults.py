@@ -61,20 +61,26 @@ def _phone_of(provider: Provider, kind: Kind, phone: str) -> str | None:
     return number_of(provider, phone)
 
 
-def arrange(
-    provider: str, phone: str, scenario: str, kind: Kind = Kind.CHARGE
-) -> None:
+def arrange(provider: str, phone: str, scenario: str, kind: Kind = Kind.CHARGE) -> None:
     rule = RULES.get(scenario)
     operation = OPERATIONS.get((provider, kind))
     if rule is None or operation is None:
         return
+    wallet = WALLETS[Provider(provider)]
+    client = client_of(Provider(provider), kind)
+    number = _phone_of(Provider(provider), kind, phone)
     try:
-        mbongo().faults.add(
-            WALLETS[Provider(provider)],
+        rules = mbongo().faults
+        # A rule an earlier payment never used up would otherwise play first.
+        for left in rules.list():
+            if (left.operator, left.client, left.phone) == (wallet, client, number):
+                rules.remove(left.id)
+        rules.add(
+            wallet,
             rule.fault,
-            client=client_of(Provider(provider), kind),
+            client=client,
             operation="callback" if rule.on_callback else operation,
-            phone=_phone_of(Provider(provider), kind, phone),
+            phone=number,
             delay_seconds=rule.delay_seconds,
         )
     except (MbongoAdminError, httpx.HTTPError) as error:

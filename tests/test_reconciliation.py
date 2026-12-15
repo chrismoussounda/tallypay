@@ -548,6 +548,27 @@ def test_payments_made_before_the_operators_are_never_looked_up(
     assert resolving.allowed(found[paid.id]) == {"credit", "write_off"}
 
 
+def test_a_return_no_operator_can_make_is_reopened(
+    shop: Merchant, clock: Clock, momo: FakeMtn
+) -> None:
+    paid = payments.create(shop, 10_000, "order", phone=PHONE)
+    Payment.objects.update(provider="simulator")
+    payments.succeed(paid.id)
+    stated(paid.id, 10_000)
+    returning = Discrepancy.objects.create(
+        kind="unknown",
+        status="returning",
+        action="return",
+        reference=paid.id,
+        operation=Kind.CHARGE,
+        amount=500,
+    )
+    go(clock)
+    returning.refresh_from_db()
+    assert (returning.status, returning.action) == ("open", "")
+    assert "return" not in resolving.allowed(returning)
+
+
 def test_a_line_that_cannot_be_matched_does_not_stop_the_others(
     shop: Merchant, clock: Clock
 ) -> None:

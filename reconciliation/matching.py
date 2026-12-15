@@ -58,6 +58,7 @@ def run(demo: Merchant | None = None) -> int:
     else:
         _find_missing(started - STATEMENT_LAG, unsure)
         _find_stuck()
+        _reopen_returns_nobody_makes()
     waiting_for = resolving.of_shops()
     return waiting_for.exclude(status=Discrepancy.Status.RESOLVED).count()
 
@@ -272,6 +273,22 @@ def _find_stuck() -> None:
         owner = Payment if found.operation == Kind.CHARGE else Refund
         if not owner.objects.filter(id=found.reference, status="pending").exists():
             resolving.close(found, Discrepancy.Action.MATCHED)
+
+
+def _reopen_returns_nobody_makes() -> None:
+    """Returns no operator can make: their task went with the simulator."""
+    operated = Payment.objects.filter(provider__in=Provider.values)
+    trying = Task.objects.filter(
+        kind="return_money", subject=OuterRef("id"), done_at=None
+    )
+    orphans = (
+        Discrepancy.objects.filter(status=Discrepancy.Status.RETURNING)
+        .exclude(reference__in=operated.values("id"))
+        .exclude(Exists(trying))
+    )
+    for found_id in list(orphans.values_list("id", flat=True)):
+        with transaction.atomic():
+            resolving.settle_return(found_id, False)
 
 
 def _notice(

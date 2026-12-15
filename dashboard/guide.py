@@ -8,9 +8,8 @@ from django.utils.functional import Promise
 from django.utils.translation import gettext_lazy as _
 
 from merchants.models import Demo
-from provider.models import Scenario
 from reconciliation import resolving
-from reconciliation.models import Discrepancy, StatementLine
+from reconciliation.models import Discrepancy
 from webhooks.models import Delivery
 
 
@@ -21,18 +20,19 @@ class Step:
     page: str
     query: str
     button: Promise
+    sheet: bool = False
+    # Posted when the visitor already is who the step needs.
+    action: str = ""
 
 
 STEPS = [
     Step(
-        _(
-            "As the shop, create a payment where the provider moves "
-            "500 francs too much."
-        ),
+        _("As the shop, create a payment and approve it on the payer's phone."),
         "owner",
         "new-payment",
-        "?scenario=wrong_amount",
+        "",
         _("Create it"),
+        sheet=True,
     ),
     Step(
         _(
@@ -50,6 +50,7 @@ STEPS = [
         "discrepancies",
         "",
         _("Compare as operator 1"),
+        action="reconcile",
     ),
     Step(
         _("Propose a solution, then become operator 2 to approve it."),
@@ -66,11 +67,7 @@ ROLES = _(
 
 
 def steps(demo: Demo) -> dict[str, Any]:
-    # Only the payment of step 1 leads to a discrepancy; any other one would leave
-    # step 4 with nothing to propose.
-    made = demo.merchant.payments.filter(
-        created_at__gt=demo.created_at, scenario=Scenario.WRONG_AMOUNT
-    )
+    made = demo.merchant.payments.filter(created_at__gt=demo.created_at)
     found = Discrepancy.objects.filter(
         reference__in=resolving.references_of(demo.merchant)
     )
@@ -79,7 +76,8 @@ def steps(demo: Demo) -> dict[str, Any]:
         Delivery.objects.filter(
             endpoint__merchant=demo.merchant, status="delivered"
         ).exists(),
-        StatementLine.objects.filter(reference__in=made.values("id")).exists(),
+        demo.compared_at is not None
+        and made.filter(created_at__lt=demo.compared_at).exists(),
         found.filter(status="resolved")
         .exclude(approved_by__in=["", resolving.POLICY])
         .exists(),
@@ -92,17 +90,29 @@ def steps(demo: Demo) -> dict[str, Any]:
             "who": step.who,
             "url": reverse(step.page) + step.query,
             "button": step.button,
+            "sheet": step.sheet,
+            "action": reverse(step.action) if step.action else "",
         }
         for number, (step, one) in enumerate(zip(STEPS, did, strict=True), start=1)
     ]
     current = next((one for one in listed if not one["did"]), None)
-    # Once a fix is proposed, the last step is operator 2's.
-    if (
-        current is not None
-        and current["number"] == len(STEPS)
-        and found.filter(status=Discrepancy.Status.PROPOSED).exists()
-    ):
-        current = {**current, "who": "approver", "button": _("Approve as operator 2")}
+    if current is not None and current["number"] == len(STEPS):
+        proposed = found.filter(status=Discrepancy.Status.PROPOSED).first()
+        if proposed is not None:
+            # Once a fix is proposed, the last step is operator 2's.
+            current = {
+                **current,
+                "who": "approver",
+                "button": _("Approve as operator 2"),
+                "url": reverse("discrepancy", args=[proposed.id]),
+            }
+        else:
+            opened = found.filter(status=Discrepancy.Status.OPEN).first()
+            if opened is not None:
+                current = {
+                    **current,
+                    "url": reverse("discrepancy", args=[opened.id]),
+                }
     return {
         "steps": listed,
         "count": len(STEPS),

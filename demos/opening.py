@@ -15,8 +15,9 @@ from merchants import demos, keys
 from merchants.models import Demo, Merchant
 from payments import service as payments
 from payments.models import Payment, PaymentEvent
-from provider.models import Charge, Scenario
+from provider.models import Kind
 from reconciliation import matching
+from reconciliation.models import StatementLine
 from tasks import queue
 from webhooks import service as webhooks
 from webhooks.models import Endpoint
@@ -28,22 +29,24 @@ PEOPLE = [
     ("proposer", "Prisca", User.Role.OPERATOR),
     ("approver", "Divin", User.Role.OPERATOR),
 ]
-# Days ago, amount, reference, and what the provider did.
+# Days ago, amount, reference, and whether the payer paid.
 SAMPLE = [
-    (27, 15_000, "CMD-1001", Scenario.NORMAL),
-    (25, 42_500, "CMD-1002", Scenario.NORMAL),
-    (22, 8_000, "CMD-1003", Scenario.DECLINE),
-    (21, 27_000, "CMD-1004", Scenario.NORMAL),
-    (18, 63_000, "CMD-1005", Scenario.NORMAL),
-    (15, 12_000, "CMD-1006", Scenario.SILENT),
-    (13, 35_000, "CMD-1007", Scenario.NORMAL),
-    (10, 20_000, "CMD-1008", Scenario.WRONG_AMOUNT),
-    (8, 54_000, "CMD-1009", Scenario.NORMAL),
-    (6, 18_500, "CMD-1010", Scenario.NOT_IN_STATEMENT),
-    (4, 9_500, "CMD-1011", Scenario.DECLINE),
-    (2, 31_000, "CMD-1012", Scenario.NORMAL),
-    (1, 47_000, "CMD-1013", Scenario.NORMAL),
+    (27, 15_000, "CMD-1001", True),
+    (25, 42_500, "CMD-1002", True),
+    (22, 8_000, "CMD-1003", False),
+    (21, 27_000, "CMD-1004", True),
+    (18, 63_000, "CMD-1005", True),
+    (15, 12_000, "CMD-1006", True),
+    (13, 35_000, "CMD-1007", True),
+    (10, 20_000, "CMD-1008", True),
+    (8, 54_000, "CMD-1009", False),
+    (6, 18_500, "CMD-1010", True),
+    (4, 9_500, "CMD-1011", True),
+    (2, 31_000, "CMD-1012", True),
+    (1, 47_000, "CMD-1013", True),
 ]
+OVERCHARGED = "CMD-1008"
+TOO_MUCH = 500
 
 
 class TooMany(Exception):
@@ -70,8 +73,8 @@ def open_one(address: str) -> Demo:
     if recent.count() >= PER_DAY:
         raise Full
     merchant = keys.create_merchant("Boutique Démo")
-    for days, amount, reference, scenario in SAMPLE:
-        _sample(merchant, now - timedelta(days=days), amount, reference, scenario)
+    for days, amount, reference, paid in SAMPLE:
+        _sample(merchant, now - timedelta(days=days), amount, reference, paid)
     demo = Demo.objects.create(merchant=merchant, address=hidden)
     for what, name, role in PEOPLE:
         User.objects.create_user(
@@ -93,29 +96,29 @@ def open_one(address: str) -> Demo:
 
 
 def _sample(
-    merchant: Merchant, at: datetime, amount: int, reference: str, scenario: Scenario
+    merchant: Merchant, at: datetime, amount: int, reference: str, paid: bool
 ) -> None:
-    """Without the provider's delays, nor what wakes the app."""
+    """Without the operator's delays, nor what wakes the app.
+
+    No operator holds them, so nothing is ever asked of one about them.
+    """
     payment = Payment.objects.create(
         merchant=merchant,
         amount=amount,
         reference=reference,
-        scenario=scenario,
+        provider="",
         created_at=at,
     )
     payment.events.create(kind=PaymentEvent.Kind.CREATED, created_at=at)
     settled = at + timedelta(seconds=5)
-    more = 500 if scenario == Scenario.WRONG_AMOUNT else 0
-    Charge.objects.create(
-        reference=payment.id,
-        amount=amount + more,
-        scenario=scenario,
-        decided_at=settled,
-    )
-    if scenario == Scenario.DECLINE:
+    if not paid:
         payments.fail(payment.id, settled)
-    elif scenario != Scenario.SILENT:
-        payments.succeed(payment.id, settled)
+        return
+    payments.succeed(payment.id, settled)
+    more = TOO_MUCH if reference == OVERCHARGED else 0
+    StatementLine.objects.create(
+        reference=payment.id, kind=Kind.CHARGE, amount=amount + more, moved_at=settled
+    )
 
 
 @queue.handles("close_demo")

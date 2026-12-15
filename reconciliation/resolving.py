@@ -2,7 +2,6 @@
 
 import uuid
 from datetime import timedelta
-from functools import partial
 
 from django.db import transaction
 from django.db.models import Q, QuerySet
@@ -14,8 +13,9 @@ from ledger.models import Account, Entry
 from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
-from provider import client, simulator
-from provider.models import Kind, Scenario
+from provider import backends, client, operators
+from provider.backends import Order
+from provider.models import Kind, Provider
 from refunds import service as refunds
 from refunds.models import Refund
 from tasks import queue
@@ -37,8 +37,11 @@ def allowed(found: Discrepancy) -> set[str]:
         return {Action.FAIL}
     if found.booking is None or found.amount < 0:
         return {Action.WRITE_OFF}
-    known = Payment.objects.filter(id=found.reference).exists()
-    return {Action.RETURN, Action.WRITE_OFF} | ({Action.CREDIT} if known else set())
+    paid = Payment.objects.filter(id=found.reference).first()
+    if paid is None:
+        return {Action.WRITE_OFF}
+    operated = paid.provider in Provider.values
+    return {Action.WRITE_OFF, Action.CREDIT} | ({Action.RETURN} if operated else set())
 
 
 def references_of(merchant: Merchant) -> set[uuid.UUID]:
@@ -153,13 +156,14 @@ def _return_money(found_id: uuid.UUID, attempt: int) -> None:
     found = Discrepancy.objects.get(id=found_id)
     if found.status != Status.RETURNING:
         return
-    ask = partial(
-        simulator.charge, found.id, found.amount, Scenario.NORMAL, Kind.RETURN
-    )
-    client.process("return_money", found_id, attempt, ask, settle_return)
+    paid = Payment.objects.get(id=found.reference)
+    payer = {"payment": str(paid.id), "phone": paid.phone}
+    order = Order(Kind.RETURN, found.id, found.amount, payer)
+    backend = operators.backend(paid.provider)
+    client.process("return_money", attempt, backend, order, settle_return)
 
 
-@simulator.on_callback(Kind.RETURN)
+@backends.on_callback(Kind.RETURN)
 @transaction.atomic
 def settle_return(found_id: uuid.UUID, paid: bool) -> None:
     found = Discrepancy.objects.select_for_update().get(id=found_id)

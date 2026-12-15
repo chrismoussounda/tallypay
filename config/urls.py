@@ -5,6 +5,7 @@ from django.views.generic import RedirectView
 from api import urls as api
 from config import looks
 from demos import views as demo_views
+from provider import views as provider_views
 from tasks import views as task_views
 from wakeups import views
 
@@ -19,6 +20,12 @@ urlpatterns = [
     path("v1/", api.urls),
     # Asked for by pages without a link to it, such as the API documentation.
     path("favicon.ico", RedirectView.as_view(url=static("favicon.ico"))),
+    path(
+        "callbacks/mtn/<str:kind>/<uuid:reference>",
+        provider_views.mtn_callback,
+        name="mtn-callback",
+    ),
+    path("callbacks/airtel", provider_views.airtel_callback, name="airtel-callback"),
     path("healthz", views.health, name="health"),
     path("last-wakeup", views.last_wakeup, name="last-wakeup"),
     path("internal/cron", task_views.cron, name="cron"),

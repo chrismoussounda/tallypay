@@ -4,7 +4,6 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import User
-from merchants import demos
 from merchants.models import ApiKey
 from provider.models import Scenario
 from refunds.models import Refund
@@ -55,7 +54,7 @@ def _scenarios() -> list[tuple[str, Any]]:
 
 def _scenario() -> forms.ChoiceField:
     return forms.ChoiceField(
-        label=_("What the simulated provider does"),
+        label=_("What the provider does"),
         choices=_scenarios(),
         initial=Scenario.NORMAL,
         widget=forms.RadioSelect,
@@ -91,12 +90,6 @@ class Password(forms.Form):
 class Simulated(Once):
     scenario = _scenario()
 
-    def for_user(self, user: User) -> None:
-        field = self.fields["scenario"]
-        assert isinstance(field, forms.ChoiceField)  # noqa: S101
-        if user.demo_id:
-            field.choices = [c for c in _scenarios() if c[0] not in demos.NOT_HERE]
-
 
 class NewPayment(Simulated):
     amount = _amount()
@@ -106,7 +99,12 @@ class NewPayment(Simulated):
         max_length=64,
         widget=_text(_("Order 1042"), autocomplete="off"),
     )
-    field_order = ("once", "amount", "reference", "scenario")
+    phone = forms.RegexField(
+        label=_("Payer's phone, MTN or Airtel"),
+        regex=r"^0[456]\d{7}$",
+        widget=_text("061234567", inputmode="numeric", autocomplete="off"),
+    )
+    field_order = ("once", "amount", "reference", "phone", "scenario")
 
 
 class NewRefund(Simulated):

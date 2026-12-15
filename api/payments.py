@@ -25,8 +25,8 @@ class NewPayment(Schema):
     reference: Annotated[
         str, Field(min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$")
     ]
-    # How the simulated provider behaves with this payment.
     scenario: Scenario = Scenario.NORMAL
+    phone: Annotated[str, Field(pattern=r"^0[456]\d{7}$")]
 
 
 class EventOut(Schema):
@@ -40,6 +40,8 @@ class PaymentOut(Schema):
     currency: str = "XAF"
     reference: str
     scenario: str
+    provider: str
+    phone: str
     status: str
     created_at: datetime
 
@@ -75,7 +77,9 @@ def create_payment(
     merchant = merchant_of(request)
 
     def action() -> dict[str, Any]:
-        payment = service.create(merchant, new.amount, new.reference, new.scenario)
+        payment = service.create(
+            merchant, new.amount, new.reference, new.scenario, phone=new.phone
+        )
         processing.start(payment)
         return PaymentOut.from_orm(payment).model_dump(mode="json")
 

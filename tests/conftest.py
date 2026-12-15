@@ -6,14 +6,14 @@ import pytest
 from django.db import connection
 from pytest_django import DjangoDbBlocker
 
+pytest_plugins = ["tests.operators"]
+
 TABLES = [
     "webhooks_try",
     "webhooks_delivery",
     "webhooks_event",
     "webhooks_endpoint",
     "tasks_task",
-    "provider_request",
-    "provider_charge",
     "idempotency_idempotencyrecord",
     "reconciliation_discrepancy",
     "reconciliation_statementline",

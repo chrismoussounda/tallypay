@@ -28,6 +28,8 @@ from webhooks import service as webhooks
 from webhooks import signing
 from webhooks.models import Delivery, Endpoint
 
+from .operators import PHONE
+
 pytestmark = pytest.mark.django_db
 PASSWORD = "correct horse battery staple"
 HTMX = {"HX-Request": "true"}
@@ -47,7 +49,9 @@ class Shop:
         self.delivery = Delivery.objects.get(endpoint=self.endpoint)
 
     def pay(self, amount: int, reference: str) -> Payment:
-        return payments.succeed(payments.create(self.merchant, amount, reference).id)
+        return payments.succeed(
+            payments.create(self.merchant, amount, reference, phone=PHONE).id
+        )
 
     def user(self, role: str) -> User:
         return person(role, self.merchant, f"{role}@{self.name}.test")
@@ -375,8 +379,8 @@ def test_users_are_created_by_command(
 
 
 def test_the_overview_adds_up(shop: Shop) -> None:
-    payments.fail(payments.create(shop.merchant, 5_000, "no").id)
-    payments.create(shop.merchant, 7_000, "later")
+    payments.fail(payments.create(shop.merchant, 5_000, "no", phone=PHONE).id)
+    payments.create(shop.merchant, 7_000, "later", phone=PHONE)
     context = browser(shop.user("viewer")).get("/app/overview").context
     assert context["balance"] == 8_800
     assert context["volume"] == 10_000
@@ -388,7 +392,7 @@ def test_the_overview_adds_up(shop: Shop) -> None:
 
 
 def test_payments_are_filtered_and_searched(shop: Shop) -> None:
-    payments.create(shop.merchant, 7_000, "Later")
+    payments.create(shop.merchant, 7_000, "Later", phone=PHONE)
     with ago(timedelta(days=10)):
         old = shop.pay(100, "old")
     client = browser(shop.user("viewer"))
@@ -412,7 +416,7 @@ def test_payments_are_filtered_and_searched(shop: Shop) -> None:
 
 def test_every_payment_is_listed_once_over_the_pages(shop: Shop) -> None:
     for n in range(45):
-        payments.create(shop.merchant, 100, f"p{n}")
+        payments.create(shop.merchant, 100, f"p{n}", phone=PHONE)
     client, seen, after = browser(shop.user("viewer")), [], ""
     while True:
         response = client.get(f"/app/payments?after={after}", headers=HTMX)
@@ -442,6 +446,7 @@ def test_a_payment_is_created_once_however_often_the_form_is_sent(shop: Shop) ->
         "amount": "12 500",
         "reference": "order-2",
         "scenario": "slow",
+        "phone": PHONE,
     }
     first, again = (client.post("/app/payments/new", sent) for _ in range(2))
     made = Payment.objects.get(reference="order-2")
@@ -503,20 +508,20 @@ def test_a_refund_is_made_once_and_never_above_what_is_left(shop: Shop) -> None:
 
 
 def test_a_waiting_payment_asks_again_by_itself_only_for_a_while(shop: Shop) -> None:
-    waiting = payments.create(shop.merchant, 100, "w")
+    waiting = payments.create(shop.merchant, 100, "w", phone=PHONE)
     client, path = browser(shop.user("viewer")), f"/app/payments/{waiting.id}"
     assert "every 3s" in client.get(path).content.decode()
     part = client.get(path, headers=HTMX | {"HX-Target": "live"}).content.decode()
     assert "every 3s" in part
     assert "<html" not in part
     with ago(timedelta(minutes=3)):
-        waiting = payments.create(shop.merchant, 100, "w")
+        waiting = payments.create(shop.merchant, 100, "w", phone=PHONE)
     text = client.get(f"/app/payments/{waiting.id}").content.decode()
     assert "every 3s" not in text
 
 
 def test_what_merchants_write_is_shown_as_text(shop: Shop) -> None:
-    payments.create(shop.merchant, 100, "<img src=x onerror=alert(1)>")
+    payments.create(shop.merchant, 100, "<img src=x onerror=alert(1)>", phone=PHONE)
     text = browser(shop.user("viewer")).get("/app/payments").content.decode()
     assert "<img src=x" not in text
     assert "&lt;img src=x" in text
@@ -529,10 +534,13 @@ def test_no_sheet_inherits_how_a_waiting_payment_is_replaced() -> None:
         assert text.count('hx-target="#sheet-body"') == wanted, path
 
 
-def test_a_sheet_is_a_whole_page_without_javascript(shop: Shop) -> None:
+def test_a_sheet_opened_by_a_link_shows_over_the_page_behind(shop: Shop) -> None:
     client, path = browser(shop.user("owner")), "/app/payments/new"
     page = client.get(path).content.decode()
-    assert "<title>New payment · TallyPay</title>" in page
+    assert "<title>Payments · TallyPay</title>" in page
+    assert 'open data-behind="/app/payments"' in page
+    assert 'hx-post="/app/payments/new"' in page
+    assert 'class="search" role="search" method="get" action="/app/payments"' in page
     assert "<html" not in client.get(path, headers=HTMX).content.decode()
 
 

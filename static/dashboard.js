@@ -1,13 +1,30 @@
 const sheet = document.getElementById("sheet");
 const toast = document.getElementById("toast");
 
-document.addEventListener("htmx:afterSwap", (event) => {
-  if (event.detail.target.id !== "sheet-body") return;
-  if (!sheet.open) sheet.showModal();
+function focusSheet() {
   const first = sheet.querySelector(
     ".error ~ input, input:not([type=hidden]):not([type=radio])",
   );
   first?.focus();
+}
+
+document.addEventListener("htmx:afterSwap", (event) => {
+  if (event.detail.target.id !== "sheet-body") return;
+  if (!sheet.open) sheet.showModal();
+  focusSheet();
+});
+
+if (sheet?.open) {
+  sheet.close();
+  sheet.showModal();
+  focusSheet();
+}
+
+sheet?.addEventListener("close", () => {
+  const { behind } = sheet.dataset;
+  if (!behind || sheet.open) return;
+  delete sheet.dataset.behind;
+  history.replaceState(null, "", behind);
 });
 
 // A tap beside the sheet closes it.
@@ -56,3 +73,10 @@ document.querySelector(".chart svg")?.addEventListener("pointerleave", () => {
 document
   .querySelector(".tabs [aria-current]")
   ?.scrollIntoView({ block: "nearest", inline: "center" });
+
+document.addEventListener("DOMContentLoaded", () => {
+  const prompt = document.getElementById("phone-prompt");
+  if (prompt && window.Mbongo) {
+    window.Mbongo.phone(prompt.dataset.link, { lang: prompt.dataset.lang });
+  }
+});

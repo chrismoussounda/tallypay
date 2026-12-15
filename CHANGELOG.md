@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org). Each one has a
 [GitHub release](https://github.com/chrismoussounda/tallypay/releases).
 
+## Unreleased
+
+- Payments go to MTN Mobile Money or Airtel Money, picked from the payer's phone, which is now
+  required. The payer approves on their phone. The simulated provider is gone.
+- Refunds and returned money go back through the payer's operator.
+- Reconciliation looks up each payment's status at its operator.
+- Scenarios are the faults an operator can play: `decline`, `silent`, `late_success`,
+  `wrong_amount`, `moved_twice` and `not_in_statement` are gone.
+- The guided demo starts with a discrepancy already found.
+
 ## 1.0.0 (2026-11-29)
 
 First release, live at [tallypay.chrismoussounda.com](https://tallypay.chrismoussounda.com).

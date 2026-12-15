@@ -12,6 +12,7 @@ from payments import service
 from payments.models import Payment
 
 from .conftest import Together
+from .operators import PHONE
 
 REQUEST: dict[str, Any] = {"amount": 100, "reference": "order"}
 
@@ -19,7 +20,10 @@ REQUEST: dict[str, Any] = {"amount": 100, "reference": "order"}
 def pay(shop: Merchant, key: str = "k", **changes: Any) -> tuple[dict[str, Any], bool]:
     request = REQUEST | changes
     return once(
-        shop, key, request, lambda: {"id": str(service.create(shop, **request).id)}
+        shop,
+        key,
+        request,
+        lambda: {"id": str(service.create(shop, **request, phone=PHONE).id)},
     )
 
 
@@ -53,7 +57,7 @@ def test_two_merchants_may_use_the_same_key(shop: Merchant) -> None:
 
 def test_a_key_whose_action_failed_can_be_used_again(shop: Merchant) -> None:
     def broken() -> dict[str, Any]:
-        service.create(shop, **REQUEST)
+        service.create(shop, **REQUEST, phone=PHONE)
         raise RuntimeError("crash")
 
     with pytest.raises(RuntimeError):
@@ -82,7 +86,7 @@ def test_one_waiting_behind_a_crash_takes_over(together: Together) -> None:
         with turn:
             calls.append(1)
             first = len(calls) == 1
-        payment = service.create(shop, **REQUEST)
+        payment = service.create(shop, **REQUEST, phone=PHONE)
         if first:
             time.sleep(0.5)
             raise RuntimeError("crash")

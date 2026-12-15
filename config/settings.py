@@ -117,8 +117,12 @@ SESSION_COOKIE_SECURE = ON_VERCEL
 SESSION_COOKIE_NAME = "__Host-session" if ON_VERCEL else "session"
 CSRF_COOKIE_NAME = "__Host-csrf" if ON_VERCEL else "csrftoken"
 
+MBONGO_URL = os.environ.get("MBONGO_URL", "http://localhost:8080")
+
 SECURE_CSP = {
     "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, MBONGO_URL],
+    "frame-src": [MBONGO_URL],
     "base-uri": [CSP.NONE],
     "form-action": [CSP.SELF],
     "frame-ancestors": [CSP.NONE],
@@ -131,6 +135,19 @@ QSTASH_TOKEN = os.environ.get("QSTASH_TOKEN", "")
 QSTASH_CURRENT_SIGNING_KEY = os.environ.get("QSTASH_CURRENT_SIGNING_KEY", "")
 QSTASH_NEXT_SIGNING_KEY = os.environ.get("QSTASH_NEXT_SIGNING_KEY", "")
 CRON_SECRET = os.environ.get("CRON_SECRET", "")
+MBONGO_TOKEN = os.environ.get("MBONGO_TOKEN", "")
+MTN_SUBSCRIPTION_KEY = os.environ.get("MTN_SUBSCRIPTION_KEY", "")
+MTN_API_USER = os.environ.get("MTN_API_USER", "")
+MTN_API_KEY = os.environ.get("MTN_API_KEY", "")
+MTN_DISBURSEMENT_SUBSCRIPTION_KEY = os.environ.get(
+    "MTN_DISBURSEMENT_SUBSCRIPTION_KEY", ""
+)
+MTN_DISBURSEMENT_API_USER = os.environ.get("MTN_DISBURSEMENT_API_USER", "")
+MTN_DISBURSEMENT_API_KEY = os.environ.get("MTN_DISBURSEMENT_API_KEY", "")
+AIRTEL_CLIENT_ID = os.environ.get("AIRTEL_CLIENT_ID", "")
+AIRTEL_CLIENT_SECRET = os.environ.get("AIRTEL_CLIENT_SECRET", "")
+AIRTEL_PIN = os.environ.get("AIRTEL_PIN", "")
+AIRTEL_CALLBACK_KEY = os.environ.get("AIRTEL_CALLBACK_KEY") or None
 
 # Lets webhooks reach a server on this computer.
 WEBHOOKS_ALLOW_LOCAL = not ON_VERCEL

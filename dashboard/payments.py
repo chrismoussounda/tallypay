@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from django import forms
+from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import HttpRequest, HttpResponse
@@ -20,7 +21,9 @@ from ledger.models import Entry, Line
 from merchants import demos
 from payments import processing, service
 from payments.models import Payment
-from provider.models import Scenario
+from provider import embed
+from provider.models import Provider
+from reconciliation.models import Discrepancy
 from refunds import processing as refund_processing
 from refunds import service as refunds
 from refunds.models import Refund
@@ -46,6 +49,7 @@ DAYS = 30
 PERIODS = {"7": 7, "30": 30}
 # Old enough that asking every few seconds is no longer worth it.
 POLLED = timedelta(minutes=2)
+PROMPTED = timedelta(minutes=6)
 
 
 @require_safe
@@ -148,19 +152,27 @@ def payment_detail(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
     if payment.status == "pending":
         waiting.append(payment.created_at)
     fee = service.fee_on(payment.amount)
+    phone_link = payment.status == "pending" and request.session.get(
+        f"phone-link {payment.id}"
+    )
+    window = PROMPTED if phone_link else POLLED
     context = {
         "payment": payment,
         "refunds": made,
         "refunded": refunded,
         "left": payment.amount - refunded if payment.status == "succeeded" else 0,
+        "operated": payment.provider in Provider.values,
         "fee": fee,
         "net": payment.amount - fee,
         "timeline": _timeline(payment, made),
         "entries": _entries(payment, made),
         "hidden_fault": user_of(request).demo_id
-        and payment.status != "pending"
-        and payment.scenario not in Scenario.recoverable(),
-        "polled": any(timezone.now() - since < POLLED for since in waiting),
+        and Discrepancy.objects.filter(reference=payment.id)
+        .exclude(status=Discrepancy.Status.RESOLVED)
+        .exists(),
+        "polled": any(timezone.now() - since < window for since in waiting),
+        "phone_link": phone_link,
+        "mbongo_url": settings.MBONGO_URL,
     }
     # Asked for again by itself while something is waiting.
     part = "#live" if request.headers.get("HX-Target") == "live" else ""
@@ -232,7 +244,6 @@ def _timeline(payment: Payment, made: list[Refund]) -> list[dict[str, Any]]:
 def new_payment(request: HttpRequest) -> HttpResponse:
     merchant = merchant_of(request)
     form = NewPayment(request.POST or None, initial={"once": uuid.uuid4()})
-    form.for_user(user_of(request))
     # The demo's guide links here with the scenario of its first step.
     asked_for = request.GET.get("scenario", "")
     scenario = form.fields["scenario"]
@@ -243,7 +254,11 @@ def new_payment(request: HttpRequest) -> HttpResponse:
 
         def action() -> dict[str, Any]:
             payment = service.create(
-                merchant, asked["amount"], asked["reference"], asked["scenario"]
+                merchant,
+                asked["amount"],
+                asked["reference"],
+                asked["scenario"],
+                phone=asked["phone"],
             )
             processing.start(payment)
             record(request, "payment_created", payment.reference)
@@ -256,8 +271,19 @@ def new_payment(request: HttpRequest) -> HttpResponse:
         except demos.UsedUp:
             form.add_error(None, str(DEMO_USED_UP))
         else:
+            _ask_phone_link(request, made["id"])
             return done(request, _("Payment created."), "payment", made["id"])
     return _form(request, "dashboard/new_payment.html", form)
+
+
+def _ask_phone_link(request: HttpRequest, payment_id: str) -> None:
+    # Outside once(), so that no lock is held while Mbongo answers.
+    key = f"phone-link {payment_id}"
+    if key in request.session:
+        return
+    payment = Payment.objects.get(id=payment_id)
+    origin = request.build_absolute_uri("/").rstrip("/")
+    request.session[key] = embed.phone_link(payment.provider, payment.phone, origin)
 
 
 @require_http_methods(["GET", "POST"])
@@ -268,7 +294,6 @@ def new_refund(request: HttpRequest, payment_id: uuid.UUID) -> HttpResponse:
     left = payment.amount - refunds.refunded(payment)
     initial = {"once": uuid.uuid4(), "amount": left}
     form = NewRefund(request.POST or None, initial=initial)
-    form.for_user(user_of(request))
     if request.method == "POST" and form.is_valid():
         asked = form.cleaned_data
 

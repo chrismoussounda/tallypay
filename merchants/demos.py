@@ -5,24 +5,16 @@ from datetime import timedelta
 from django.db import connection, transaction
 from django.utils import timezone
 
-from provider.models import Scenario
-
 from .models import Demo, DemoDay, Merchant
 
 # Of all demos. Each may take 13 of the 1,000 messages a day of QStash.
 PER_DAY = 50
 DAY = timedelta(days=1)
-# The second charge leads to no shop, so nobody in the demo would see it.
-NOT_HERE = {Scenario.MOVED_TWICE}
 LOCK = 7_301
 
 
 class UsedUp(Exception):
     pass
-
-
-class NotInDemo(Exception):
-    """A scenario that a demo cannot show."""
 
 
 def lock() -> None:
@@ -32,12 +24,10 @@ def lock() -> None:
 
 
 @transaction.atomic
-def spend(merchant: Merchant, scenario: str = Scenario.NORMAL) -> None:
+def spend(merchant: Merchant) -> None:
     """Call it before locking any row of the merchant."""
     if not Demo.objects.filter(merchant=merchant).exists():
         return
-    if scenario in NOT_HERE:
-        raise NotInDemo
     lock()
     demo = Demo.objects.get(merchant=merchant)
     today, _ = DemoDay.objects.get_or_create(day=timezone.now().date())

@@ -1,3 +1,4 @@
+import copy
 import uuid
 from collections.abc import Callable
 from functools import wraps
@@ -7,9 +8,10 @@ from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.db.models import Model, Q, QuerySet
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
+from django.template.loader import render_to_string
+from django.urls import Resolver404, resolve, reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
 
@@ -94,8 +96,28 @@ def sheet(
     """A form in a sheet, or on a page of its own without JavaScript."""
     if is_htmx(request):
         return render(request, template, context, status=status)
+    if request.method == "GET":
+        behind = _behind(request, render_to_string(template, context, request))
+        if behind is not None:
+            return behind
     context = context | {"sheet": template}
     return render(request, "dashboard/sheet_page.html", context, status=status)
+
+
+def _behind(request: HttpRequest, body: str) -> HttpResponse | None:
+    path = request.path
+    while path := path.rsplit("/", 1)[0]:
+        try:
+            found = resolve(path)
+        except Resolver404:
+            continue
+        page = copy.copy(request)
+        page.path = page.path_info = path
+        page.GET = QueryDict()
+        page.META = request.META | {"tallypay_sheet": body, "tallypay_behind": path}
+        response: HttpResponse = found.func(page, *found.args, **found.kwargs)
+        return response if response.status_code == 200 else None
+    return None
 
 
 def record(request: HttpRequest, what: str, subject: object) -> None:

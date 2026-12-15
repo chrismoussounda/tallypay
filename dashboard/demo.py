@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
@@ -57,7 +58,10 @@ def become(request: HttpRequest) -> HttpResponse:
 @demo_page
 @require_POST
 def reconcile(request: HttpRequest) -> HttpResponse:
-    matching.run(_demo(request).merchant)
+    demo = _demo(request)
+    matching.run(demo.merchant)
+    demo.compared_at = timezone.now()
+    demo.save(update_fields=["compared_at"])
     messages.success(request, _("The statement was compared with the books."))
     return redirect("start")
 

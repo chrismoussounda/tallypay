@@ -7,96 +7,117 @@ from django.utils import timezone
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra.django import TestCase
+from mbongo import MtnNoAnswerError
 
 from ledger import books
 from ledger.models import Entry
 from merchants import keys
 from payments import processing, service
 from payments.models import Payment
-from provider import client, simulator
-from provider.models import Charge, Request, Scenario
+from provider import client, mtn
 from tasks import queue
 from tasks.models import Task
 
 from .clock import Clock
+from .operators import PHONE, FakeMtn
 
 
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Clock]:
-    clock = Clock()
-    monkeypatch.setattr(timezone, "now", clock)
-    yield clock
-
-
-def pay(scenario: str) -> Payment:
-    payment = service.create(keys.create_merchant("Shop"), 10_000, "order", scenario)
+def pay(momo: FakeMtn, outcome: str = "SUCCESSFUL") -> Payment:
+    payment = service.create(keys.create_merchant("Shop"), 10_000, "order", phone=PHONE)
+    momo.outcomes[str(payment.id)] = outcome
     processing.start(payment)
     return payment
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("scenario", sorted(Scenario.recoverable()))
-def test_every_scenario_ends_with_one_charge_and_the_right_status(
-    clock: Clock, scenario: str
+@pytest.mark.parametrize(
+    ("outcome", "status"), [("SUCCESSFUL", "succeeded"), ("FAILED", "failed")]
+)
+def test_the_operator_s_answer_settles_the_payment_once(
+    clock: Clock, momo: FakeMtn, outcome: str, status: str
 ) -> None:
-    payment = pay(scenario)
+    payment = pay(momo, outcome)
     clock.run_until_quiet()
     payment.refresh_from_db()
-    declined = scenario == Scenario.DECLINE
-    assert payment.status == ("failed" if declined else "succeeded")
-    assert Charge.objects.count() == 1
-    assert Entry.objects.count() == (0 if declined else 1)
-    lost = scenario == Scenario.REQUEST_LOST
-    assert Request.objects.count() == (2 if lost else 1)
+    assert payment.status == status
+    assert len(momo.asked) == 1
+    assert Entry.objects.count() == int(status == "succeeded")
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("scenario", "settled"), [(Scenario.NORMAL, True), (Scenario.NO_CALLBACK, False)]
-)
-def test_the_callback_settles_a_payment_before_the_next_look(
-    clock: Clock, scenario: str, settled: bool
+def test_a_payment_waits_while_the_operator_says_pending(
+    clock: Clock, momo: FakeMtn
 ) -> None:
-    payment = pay(scenario)
-    for _ in range(2):
+    payment = pay(momo, "PENDING")
+    for _ in range(3):
         queue.run_due()
-        clock.now += timedelta(seconds=4)
+        clock.now += timedelta(minutes=1)
     payment.refresh_from_db()
-    assert (payment.status == "succeeded") is settled
+    assert payment.status == "pending"
+    momo.statuses[str(payment.id)] = "SUCCESSFUL"
+    clock.run_until_quiet()
+    payment.refresh_from_db()
+    assert payment.status == "succeeded"
+    assert len(momo.asked) == 1
 
 
 @pytest.mark.django_db
-def test_a_settled_payment_is_not_looked_at_again(clock: Clock) -> None:
-    pay(Scenario.NORMAL)
+def test_a_settled_payment_is_not_looked_at_again(clock: Clock, momo: FakeMtn) -> None:
+    pay(momo)
     clock.run_until_quiet()
     assert Task.objects.filter(kind="process_payment").count() == 2
 
 
 @pytest.mark.django_db
-def test_a_lost_answer_is_not_asked_for_again_once_the_provider_knows(
-    clock: Clock,
+def test_a_lost_answer_is_not_asked_for_again_once_the_operator_knows(
+    clock: Clock, momo: FakeMtn
 ) -> None:
-    payment = pay(Scenario.ANSWER_LOST)
-    with pytest.raises(simulator.NoAnswer):
-        simulator.charge(payment.id, payment.amount, payment.scenario)
+    momo.silent = 1
+    payment = pay(momo)
     clock.run_until_quiet()
-    assert Request.objects.count() == 1
+    payment.refresh_from_db()
+    assert payment.status == "succeeded"
+    assert len(momo.asked) == 1
 
 
 @pytest.mark.django_db
-def test_a_provider_that_never_answers_leaves_the_payment_pending(
-    clock: Clock, monkeypatch: pytest.MonkeyPatch
+def test_an_operator_that_never_answers_leaves_the_payment_pending(
+    clock: Clock, momo: FakeMtn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def silent(*args: Any) -> None:
-        Request.objects.create(reference=args[0])
-        raise simulator.NoAnswer
+    def silent(*path: str) -> Any:
+        raise MtnNoAnswerError(path[-1])
 
-    monkeypatch.setattr(simulator, "charge", silent)
-    payment = pay(Scenario.NORMAL)
+    monkeypatch.setattr(momo, "get_status", silent)
+    payment = pay(momo)
     clock.run_until_quiet()
     payment.refresh_from_db()
     assert payment.status == "pending"
-    assert Request.objects.count() == len(client.RETRIES) + 1
+    assert len(momo.asked) == len(client.RETRIES) + 1
+
+
+@pytest.mark.django_db
+def test_a_payment_the_operator_refuses_fails_at_once(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    momo.refusing = 400
+    payment = pay(momo)
+    clock.run_until_quiet()
+    payment.refresh_from_db()
+    assert payment.status == "failed"
+    assert len(momo.asked) == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("code", [401, 429])
+def test_a_refusal_that_says_nothing_of_the_payment_is_tried_again(
+    clock: Clock, momo: FakeMtn, code: int
+) -> None:
+    momo.refusing = code
+    payment = pay(momo)
+    clock.run_until_quiet()
+    payment.refresh_from_db()
+    assert payment.status == "pending"
+    assert len(momo.asked) == len(client.RETRIES) + 1
 
 
 class Crash(Exception):
@@ -105,23 +126,25 @@ class Crash(Exception):
 
 @pytest.mark.django_db
 def test_crashes_do_not_multiply_the_tries(
-    clock: Clock, monkeypatch: pytest.MonkeyPatch
+    clock: Clock, momo: FakeMtn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    payment = pay(Scenario.NORMAL)
+    payment = pay(momo)
 
-    def crash(*args: Any) -> None:
+    def crash(*args: Any, **options: Any) -> None:
         raise Crash
 
     with monkeypatch.context() as patch:
-        patch.setattr(simulator, "charge", crash)
+        patch.setattr(momo, "request_to_pay", crash)
         for _ in range(5):
             queue.run_due()
     assert Task.objects.filter(subject=payment.id).count() == 2
 
 
 @pytest.mark.django_db
-def test_a_provider_that_changes_its_mind_changes_nothing(clock: Clock) -> None:
-    payment = pay(Scenario.NORMAL)
+def test_an_operator_that_changes_its_mind_changes_nothing(
+    clock: Clock, momo: FakeMtn
+) -> None:
+    payment = pay(momo)
     clock.run_until_quiet()
     processing.settle(payment.id, False)
     payment.refresh_from_db()
@@ -130,8 +153,8 @@ def test_a_provider_that_changes_its_mind_changes_nothing(clock: Clock) -> None:
 
 
 CRASH_POINTS: list[tuple[Any, str]] = [
-    (simulator, "charge"),
-    (simulator, "outcome"),
+    (mtn.backend, "ask"),
+    (mtn.backend, "outcome"),
     (service, "succeed"),
     (service, "fail"),
 ]
@@ -152,35 +175,39 @@ def crashing(real: Callable[..., Any], crashes: Iterator[str]) -> Callable[..., 
 
 class AnySession(TestCase):
     @given(
-        scenarios=st.lists(
-            st.sampled_from(sorted(Scenario.recoverable())), min_size=1, max_size=5
+        outcomes=st.lists(
+            st.sampled_from(["SUCCESSFUL", "FAILED"]), min_size=1, max_size=5
         ),
+        silent=st.integers(min_value=0, max_value=3),
         crashes=st.lists(st.sampled_from(["no", "before", "after"]), max_size=15),
         strays=st.lists(st.integers(min_value=0, max_value=4), max_size=5),
     )
     @settings(max_examples=100, deadline=None)
     def test_charges_once_and_keeps_the_books_balanced(
-        self, scenarios: list[str], crashes: list[str], strays: list[int]
+        self, outcomes: list[str], silent: int, crashes: list[str], strays: list[int]
     ) -> None:
-        """Any mix of failures, crashes and repeated calls."""
+        """Any mix of answers, lost answers, crashes and repeated calls."""
+        momo = FakeMtn()
+        momo.silent = silent
         with pytest.MonkeyPatch.context() as patch:
             clock = Clock()
             patch.setattr(timezone, "now", clock)
+            patch.setattr(mtn, "collection", lambda: momo)
             left = iter(crashes)
             for owner, name in CRASH_POINTS:
                 patch.setattr(owner, name, crashing(getattr(owner, name), left))
-            payments = [pay(scenario) for scenario in scenarios]
+            payments = [pay(momo, outcome) for outcome in outcomes]
             for stray in strays:
                 if stray < len(payments):
                     queue.add("process_payment", payments[stray].id, timedelta())
                     queue.add("process_payment", payments[stray].id, timedelta())
             clock.run_until_quiet()
-        for payment in payments:
+        for payment, outcome in zip(payments, outcomes, strict=True):
             payment.refresh_from_db()
-            charges = Charge.objects.filter(reference=payment.id)
-            assert charges.count() == 1
-            declined = payment.scenario == Scenario.DECLINE
-            assert payment.status == ("failed" if declined else "succeeded")
+            asked = [a for a in momo.asked if a["reference_id"] == str(payment.id)]
+            assert len(asked) == 1
+            settled = "succeeded" if outcome == "SUCCESSFUL" else "failed"
+            assert payment.status == settled
             kinds = list(payment.events.order_by("id").values_list("kind", flat=True))
             assert kinds == ["created", payment.status]
         paid = sum(p.amount for p in payments if p.status == "succeeded")

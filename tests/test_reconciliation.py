@@ -1,3 +1,4 @@
+import threading
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -637,3 +638,20 @@ class AnyDay(TestCase):
         assert totals().get("suspense", 0) == 0
         assert totals().get("refunds", 0) == 0
         assert totals().get("provider", 0) == in_statement()
+
+
+def test_the_operator_is_asked_about_several_payments_at_once(
+    shop: Merchant, clock: Clock, momo: FakeMtn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paid(shop, clock, momo)
+    paid(shop, clock, momo)
+    both = threading.Barrier(2, timeout=5)
+    seen = mtn.backend.seen
+
+    def waiting(kind: str, reference: uuid.UUID) -> Any:
+        both.wait()
+        return seen(kind, reference)
+
+    monkeypatch.setattr(mtn.backend, "seen", waiting)
+    matching.run()
+    assert StatementLine.objects.count() == 2

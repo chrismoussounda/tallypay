@@ -3,6 +3,7 @@
 import logging
 import uuid
 from collections.abc import Collection
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -15,7 +16,7 @@ from merchants.models import Merchant
 from payments import service as payments
 from payments.models import Payment
 from provider import operators
-from provider.backends import NoAnswer
+from provider.backends import NoAnswer, Seen
 from provider.models import Kind, Provider
 from refunds import service as refunds
 from refunds.models import Refund
@@ -31,6 +32,8 @@ STATEMENT_LAG = timedelta(hours=1)
 # Longer than the app keeps on asking the provider.
 STUCK_AFTER = timedelta(hours=8)
 LOOKED_BACK = timedelta(days=7)
+# Each lookup waits on the provider's answer, not on us.
+LOOKUPS_AT_ONCE = 8
 
 
 def run(demo: Merchant | None = None) -> int:
@@ -64,10 +67,11 @@ def _import(only: Collection[uuid.UUID] | None) -> set[uuid.UUID]:
     lines: list[StatementLine] = []
     unsure: set[uuid.UUID] = set()
     now = timezone.now()
-    for kind, reference, booked, provider in _to_look_up(only):
-        try:
-            seen = operators.backend(provider).seen(kind, reference)
-        except NoAnswer:
+    asked = _to_look_up(only)
+    with ThreadPoolExecutor(max_workers=LOOKUPS_AT_ONCE) as pool:
+        answers = list(pool.map(_look_up, asked))
+    for (kind, reference, booked, _provider), seen in zip(asked, answers, strict=True):
+        if seen is None:
             unsure.add(reference)
             continue
         if seen.done:
@@ -81,6 +85,14 @@ def _import(only: Collection[uuid.UUID] | None) -> set[uuid.UUID]:
             resolving.settle_return(reference, False)
     StatementLine.objects.bulk_create(lines, ignore_conflicts=True)
     return unsure
+
+
+def _look_up(asked: tuple[Kind, uuid.UUID, int, str]) -> Seen | None:
+    kind, reference, _booked, provider = asked
+    try:
+        return operators.backend(provider).seen(kind, reference)
+    except NoAnswer:
+        return None
 
 
 def _to_look_up(

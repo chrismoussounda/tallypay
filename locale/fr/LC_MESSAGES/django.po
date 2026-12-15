@@ -559,8 +559,8 @@ msgstr "Ne reçoit jamais la première demande"
 msgid "Gets the request, but its answer is lost"
 msgstr "Reçoit la demande, mais sa réponse se perd"
 
-msgid "Calls back three times"
-msgstr "Prévient trois fois"
+msgid "Calls back twice"
+msgstr "Prévient deux fois"
 
 msgid "Never calls back"
 msgstr "Ne prévient jamais"

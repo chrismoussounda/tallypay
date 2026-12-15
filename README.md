@@ -47,7 +47,7 @@ of their APIs that can fail on purpose. Each payment picks a `scenario`:
 | `slow` | Takes a minute to decide |
 | `request_lost` | Never gets the first request |
 | `answer_lost` | Gets the request, but its answer is lost |
-| `duplicate_callback` | Calls back three times |
+| `duplicate_callback` | Calls back twice |
 | `no_callback` | Never calls back |
 
 - **Charged once.** The operator is asked with the payment's own id, so asking again charges nothing.

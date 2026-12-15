@@ -6,7 +6,7 @@ class Scenario(models.TextChoices):
     SLOW = "slow", "Takes a minute to decide"
     REQUEST_LOST = "request_lost", "Never gets the first request"
     ANSWER_LOST = "answer_lost", "Gets the request, but its answer is lost"
-    DUPLICATE_CALLBACK = "duplicate_callback", "Calls back three times"
+    DUPLICATE_CALLBACK = "duplicate_callback", "Calls back twice"
     NO_CALLBACK = "no_callback", "Never calls back"
 
 

@@ -3,10 +3,11 @@ from typing import Any
 
 import pytest
 from django.test import Client, override_settings
-from django.utils import timezone
+from django.utils import timezone, translation
 from mbongo._core import Answer
 from mbongo.testing import FaultRule, MbongoAdminError
 
+from dashboard.words import WORDS
 from merchants import keys
 from payments import processing, service
 from provider import airtel, faults, mtn
@@ -205,3 +206,10 @@ def test_the_api_takes_only_scenarios_an_operator_can_play(
         },
     )
     assert answer.status_code == code
+
+
+def test_the_duplicate_scenario_says_what_mbongo_plays() -> None:
+    assert faults.RULES[Scenario.DUPLICATE_CALLBACK].fault == "callback_twice"
+    assert Scenario.DUPLICATE_CALLBACK.label == "Calls back twice"
+    with translation.override("fr"):
+        assert str(WORDS["duplicate_callback"]) == "Prévient deux fois"

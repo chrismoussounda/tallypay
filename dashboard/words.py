@@ -23,7 +23,7 @@ WORDS = {
     "slow": _("Takes a minute to decide"),
     "request_lost": _("Never gets the first request"),
     "answer_lost": _("Gets the request, but its answer is lost"),
-    "duplicate_callback": _("Calls back three times"),
+    "duplicate_callback": _("Calls back twice"),
     "no_callback": _("Never calls back"),
     "silent": _("Moves the money, but never says so"),
     "late_success": _("Declines, but moves the money anyway"),

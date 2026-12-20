@@ -1047,8 +1047,8 @@ msgstr "Clair"
 msgid "Dark"
 msgstr "Sombre"
 
-msgid "How it works"
-msgstr "Comment ça marche"
+msgid "How I built it"
+msgstr "Comment je l’ai construit"
 
 msgid "For developers:"
 msgstr "Pour les développeurs :"

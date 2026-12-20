@@ -1,35 +1,35 @@
 {% load i18n %}<article class="write-up">
 <h1>Comment j’ai construit TallyPay</h1>
-<p>« J’ai payé. » « Je n’ai rien reçu. » Les deux peuvent dire vrai. Entre le client et la boutique, il y a un prestataire de mobile money dont la réponse peut se perdre, arriver deux fois ou ne jamais venir. Il peut même refuser un paiement et prendre l’argent quand même.</p>
-<p>Je voulais voir ce qu’il faut pour tenir des comptes justes au milieu de tout ça. TallyPay est ma réponse. C’est un projet de portfolio : le prestataire et l’argent sont fictifs, mais j’ai cherché à rendre les problèmes réalistes.</p>
+<p>TallyPay encaisse des paiements mobile money pour une boutique et tient ses comptes. La réponse de l’opérateur peut se perdre, arriver deux fois ou ne jamais arriver. Chaque paiement doit quand même être prélevé une seule fois, et les comptes doivent correspondre au relevé de l’opérateur.</p>
 
 <h2>Mes choix</h2>
 <ul class="facts">
-<li class="card"><h3>La base de données fait la comptabilité</h3><p>Chaque mouvement d’argent est une écriture dont les lignes s’équilibrent. Postgres vérifie l’addition à la fin, et ensuite plus personne ne peut modifier ni effacer l’écriture. Je ne voulais pas que les comptes dépendent de la justesse de mon code.</p></li>
-<li class="card"><h3>Noter, puis appeler</h3><p>Avant d’appeler le prestataire, TallyPay enregistre quand il redemandera. Le numéro du paiement part avec l’appel, si bien qu’une demande répétée ne prélève jamais deux fois. Si l’application s’arrête en route, le travail reste en attente.</p></li>
-<li class="card"><h3>Une demande, un paiement</h3><p>La clé d’idempotence, le paiement et la réponse sont enregistrés ensemble. Envoyez deux fois la même demande au même instant, vous aurez un seul paiement et deux fois la même réponse.</p></li>
-<li class="card"><h3>Le relevé tranche</h3><p>Une fois par jour, on compare les comptes au relevé du prestataire. L’argent que personne n’attendait va dans un compte d’attente, jusqu’à ce qu’on le justifie. Une personne propose quoi faire, une autre doit l’approuver.</p></li>
-<li class="card"><h3>Une file d’attente faite de lignes</h3><p>Les tâches à faire sont dans une table Postgres, enregistrées en même temps que ce qui les a demandées. QStash se contente de réveiller l’application à l’heure. Un appel quotidien rattrape ce qui lui a échappé.</p></li>
-<li class="card"><h3>Des pages simples</h3><p>Le serveur envoie du HTML, avec un peu de HTMX. Chaque formulaire marche sans JavaScript, et seuls les scripts du site lui-même peuvent s’exécuter.</p></li>
-<li class="card"><h3>Une démo qui garde tout</h3><p>Chaque visiteur a une nouvelle boutique. Un jour plus tard, ses utilisateurs, ses clés et ses adresses sont désactivés, mais les écritures restent : les effacer casserait la seule règle à laquelle je tiens. Une démo prend environ 33 Ko, et le nombre de démos ouvertes est limité.</p></li>
+<li class="card"><h3>Partie double dans Postgres</h3><p>Chaque mouvement d’argent est une écriture dont les lignes s’équilibrent. Postgres vérifie l’addition à la validation de la transaction et refuse toute modification ou suppression ensuite : un bug de l’application ne peut pas passer une écriture déséquilibrée.</p></li>
+<li class="card"><h3>Relance enregistrée avant l’appel</h3><p>Avant d’appeler l’opérateur, TallyPay enregistre quand il redemandera. L’appel porte l’identifiant du paiement, si bien qu’un appel répété ne prélève jamais deux fois. Si l’application plante en route, la relance est toujours en base.</p></li>
+<li class="card"><h3>Mbongo joue MTN et Airtel</h3><p>Les paiements partent vers Mbongo, un bac à sable séparé des API MTN et Airtel. Chaque paiement choisit un scénario : demande perdue, réponse perdue, rappel en double ou jamais, attente d’une minute.</p></li>
+<li class="card"><h3>Clés d’idempotence</h3><p>La clé, le paiement et la réponse sont validés ensemble. Deux demandes identiques au même instant donnent un seul paiement et deux fois la même réponse.</p></li>
+<li class="card"><h3>Rapprochement quotidien</h3><p>Une fois par jour, les comptes sont comparés au relevé de l’opérateur. L’argent que personne n’attendait va dans un compte d’attente jusqu’à ce qu’on l’explique. Un utilisateur propose la correction, un second l’approuve.</p></li>
+<li class="card"><h3>File de tâches dans Postgres</h3><p>Les tâches sont des lignes d’une table Postgres, écrites dans la même transaction que ce qui les crée. QStash réveille seulement l’application quand l’une est due, et un appel quotidien lance celles qu’il a manquées.</p></li>
+<li class="card"><h3>Pages rendues par le serveur</h3><p>Du HTML envoyé par le serveur, avec un peu de HTMX. Chaque formulaire marche sans JavaScript, et la Content-Security-Policy n’autorise que les scripts du site.</p></li>
+<li class="card"><h3>Boutiques de démo</h3><p>Chaque visiteur a une nouvelle boutique avec des paiements d’exemple. Après 24 heures, ses utilisateurs, clés d’API et adresses de webhook sont désactivés ; ses écritures restent, puisqu’une écriture ne peut pas être effacée. Une démo peut faire 20 paiements, remboursements ou envois de webhook, et toutes les démos ensemble 50 par jour.</p></li>
 </ul>
 
 <div class="columns">
 <section class="card">
 <h2>Comment je l’ai testé</h2>
 <ul>
-<li>Sur un vrai Postgres, avec beaucoup de fils d’exécution qui font la même chose en même temps.</li>
-<li>Avec des pannes, des plantages et des appels répétés tirés au hasard, parfois sur 60 jours. À la fin, chaque paiement doit avoir été prélevé une seule fois et les comptes doivent correspondre au relevé.</li>
-<li>En cassant les protections une par une, pour vérifier qu’un test échoue à chaque fois.</li>
+<li>Sur un vrai Postgres, avec beaucoup de fils d’exécution qui envoient la même demande en même temps.</li>
+<li>Avec des pannes, des plantages et des appels répétés tirés au hasard, parfois sur 60 jours simulés. À la fin, chaque paiement est prélevé une seule fois et les comptes correspondent au relevé.</li>
+<li>En retirant chaque protection tour à tour et en vérifiant qu’un test échoue.</li>
 </ul>
 </section>
 <section class="card">
 <h2>Ce qu’il ne sait pas faire</h2>
 <ul>
-<li>Le prestataire vit dans la même application. Un vrai demanderait sa propre connexion et sa propre certification.</li>
+<li>MTN et Airtel sont joués par un bac à sable. Les vrais demanderaient un contrat, des clés de production et leur propre certification.</li>
 <li>Les utilisateurs sont créés en ligne de commande. Pas d’invitation, pas de réinitialisation du mot de passe, pas de double authentification.</li>
 <li>Les clés d’idempotence n’expirent jamais.</li>
-<li>Le rapprochement lit tout le relevé. Ça va pour une démo, pas pour un million de paiements.</li>
+<li>Le rapprochement relit tout le relevé à chaque fois.</li>
 <li>Les paiements d’exemple d’une démo ont des dates passées, mais les comptes les datent du jour où on l’a ouverte.</li>
 <li>Il tourne sur des offres gratuites. Au-delà de leur limite quotidienne, webhooks et paiements attendent l’appel quotidien.</li>
 </ul>

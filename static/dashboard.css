@@ -211,7 +211,6 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 .inbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 12px 0; }
 .demo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; }
 .demo p { margin: 0; }
-.always { flex-basis: 100%; }
 .demo form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .segments button { min-height: 44px; padding: 6px 16px; border: 0; border-radius: 0; background: none; color: var(--ink); font-weight: 500; }
 .segments button[aria-current] { background: var(--accent); color: var(--on-accent); }
@@ -219,7 +218,6 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 /* The guide: where the visitor is, and one button to the next step. */
 /* Banner: what to do now on the left, who you are on the right. */
 .demo:has(.stepper) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 32px; }
-.demo:has(.stepper) .always { grid-column: 1 / -1; }
 .stepper { grid-column: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border: 2px solid currentcolor; border-radius: 6px; }
 .stepper p { flex: 1 1 260px; margin: 0; }
 .stepper form { display: inline; }

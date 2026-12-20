@@ -23,7 +23,7 @@ pytestmark = pytest.mark.django_db
 def test_a_new_visitor_is_shown_step_one_with_a_way_to_do_it() -> None:
     client = visit()
     page = client.get("/app/overview").content.decode()
-    assert "Step 1 of 4" in page
+    assert "Demo · Step 1 of 4" in page
     assert 'href="/app/payments/new" hx-get="/app/payments/new"' in page
     assert "nobody can move money alone" in page
 

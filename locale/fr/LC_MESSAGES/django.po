@@ -832,9 +832,6 @@ msgstr "Documentation de l’API"
 msgid "Code on GitHub"
 msgstr "Code sur GitHub"
 
-msgid "A demo: all money is simulated."
-msgstr "Une démo : tout l’argent est fictif."
-
 #, python-format
 msgid "It closes on %(until)s."
 msgstr "Elle fermera le %(until)s."
@@ -1050,8 +1047,8 @@ msgstr "Clair"
 msgid "Dark"
 msgstr "Sombre"
 
-msgid "How it works"
-msgstr "Comment ça marche"
+msgid "How I built it"
+msgstr "Comment je l’ai construit"
 
 msgid "For developers:"
 msgstr "Pour les développeurs :"
@@ -1078,8 +1075,8 @@ msgid "Operator 1 proposes a fix and operator 2 approves it: nobody can move mon
 msgstr "L’opérateur 1 propose une solution, l’opérateur 2 l’approuve : personne ne peut déplacer de l’argent seul."
 
 #, python-format
-msgid "Step %(n)s of %(total)s"
-msgstr "Étape %(n)s sur %(total)s"
+msgid "Demo · Step %(n)s of %(total)s"
+msgstr "Démo · Étape %(n)s sur %(total)s"
 
 msgid "Look around, or read how it works."
 msgstr "Explorez à votre guise, ou lisez comment ça marche."

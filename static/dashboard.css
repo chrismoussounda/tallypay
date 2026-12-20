@@ -4,6 +4,8 @@
 /* Light unless the visitor picks dark (a cookie, read by the server). */
 :root {
   color-scheme: light;
+  /* Same frame as the author's portfolio: 1440px at most, margins growing to 56px. */
+  --frame: calc(max(0px, (100% - 1440px) / 2) + clamp(1rem, 4vw, 3.5rem));
   --page: light-dark(#f7faf6, #0e1512);
   --card: light-dark(#fff, #151e1a);
   --band: light-dark(#eaf3ea, #14201b);
@@ -55,7 +57,7 @@ button:disabled { opacity: .5; cursor: progress; }
 .plain { background: none; color: inherit; padding: 8px 10px; font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
-.top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--cover); color: var(--on-cover); }
+.top { display: flex; align-items: center; gap: 12px; padding: 10px var(--frame); background: var(--cover); color: var(--on-cover); }
 .top :focus-visible, .tabs :focus-visible { outline-color: var(--on-cover); outline-offset: -3px; }
 .top > .button { color: inherit; border-color: rgb(255 255 255 / .4); }
 .brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font: 600 20px/1.2 var(--serif); margin: 0; }
@@ -68,12 +70,12 @@ button:disabled { opacity: .5; cursor: progress; }
 .menu .card button { width: 100%; }
 .short { display: none; }
 .narrow { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.tabs { display: flex; gap: 4px; overflow-x: auto; padding: 0 4px; background: var(--cover); color: var(--on-cover); }
+.tabs { display: flex; gap: 4px; overflow-x: auto; padding: 0 calc(var(--frame) - 12px); background: var(--cover); color: var(--on-cover); }
 .tabs a { flex: none; display: flex; align-items: center; min-height: 46px; padding: 0 12px; color: inherit; opacity: .8; text-decoration: none; font-weight: 500; border-bottom: 4px solid transparent; }
 .tabs a:hover { opacity: 1; }
 .tabs a[aria-current] { opacity: 1; font-weight: 700; border-color: var(--on-cover); }
-.simulated { margin: 0; padding: 8px 16px; background: var(--warn); color: var(--warn-ink); }
-main { padding: 24px 16px 56px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+.simulated { margin: 0; padding: 8px var(--frame); background: var(--warn); color: var(--warn-ink); }
+main { padding: 24px var(--frame) 56px; display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
 main > p { margin: 0; }
 #live { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
 .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -230,7 +232,6 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 .quiet { margin-top: 4px; justify-self: start; }
 .quiet .link { width: auto !important; text-align: left; white-space: normal; }
 .theme { display: inline; }
-.in-app-docs .write-up { max-width: 860px; }
 .guide { flex: 1 1 420px; min-width: 0; }
 .guide summary { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 600; list-style: none; }
 .guide summary::-webkit-details-marker { display: none; }
@@ -247,13 +248,10 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 .tally.all::after { content: ""; position: absolute; inset: 9px -2px auto; height: 3px; background: currentcolor; rotate: -24deg; }
 
 /* The public pages read like a page, not a dashboard: one centred column. */
-/* Same frame as the author's portfolio: 1440px at most, margins growing to 56px. */
-.site { gap: 56px; max-width: 1440px; margin-inline: auto; width: 100%; padding-inline: clamp(1rem, 4vw, 3.5rem); }
+.site { gap: 56px; }
 /* Which version is live, quietly, under the page. */
 .foot { padding-block: 40px 32px; font-size: 14px; color: var(--dim); }
 .foot a { color: inherit; }
-/* Their header lines up with that column. */
-.top:has(~ main.site) { padding-inline: calc(max(0px, (100% - 1440px) / 2) + clamp(1rem, 4vw, 3.5rem)); }
 .site section { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .site section > * { margin: 0; }
 .site .sheet { gap: 0; }
@@ -292,10 +290,8 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 .facts p { margin: 6px 0 0; }
 
 @media (min-width: 768px) {
-  main { padding: 32px 32px 72px; }
-  .top { padding: 12px 32px; }
-  .tabs { padding: 0 20px; }
-  .simulated { padding: 8px 32px; }
+  main { padding-block: 32px 72px; }
+  .top { padding-block: 12px; }
   h1 { font-size: 34px; }
   .sides { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sides > div { padding: 16px 24px; border: 0; border-left: 1px solid var(--line); }

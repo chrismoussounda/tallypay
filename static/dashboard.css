@@ -250,7 +250,7 @@ figcaption { display: flex; justify-content: space-between; font-size: 14px; }
 /* The public pages read like a page, not a dashboard: one centred column. */
 .site { gap: 56px; }
 /* Which version is live, quietly, under the page. */
-.foot { padding-block: 40px 32px; font-size: 14px; color: var(--dim); }
+.foot { padding: 40px var(--frame) 32px; font-size: 14px; color: var(--dim); }
 .foot a { color: inherit; }
 .site section { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .site section > * { margin: 0; }

@@ -3,7 +3,9 @@
 Versions follow [Semantic Versioning](https://semver.org). Each one has a
 [GitHub release](https://github.com/chrismoussounda/tallypay/releases).
 
-## Unreleased
+## 2.0.0 (2026-12-21)
+
+Breaking for API callers: `phone` is now required and six scenarios are gone (below).
 
 - Payments go to MTN Mobile Money or Airtel Money, picked from the payer's phone, which is now
   required. The payer approves on their phone. The simulated provider is gone.
@@ -12,6 +14,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each one has a
 - Scenarios are the faults an operator can play: `decline`, `silent`, `late_success`,
   `wrong_amount`, `moved_twice` and `not_in_statement` are gone.
 - The guided demo starts with a discrepancy already found.
+- The guide bar names the demo, and every page sits in the same centred frame.
+- The write-up is now "How I built it" and describes the MTN and Airtel sandbox.
 
 ## 1.0.0 (2026-11-29)
 

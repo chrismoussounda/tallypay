@@ -1,14 +1,14 @@
 {% load i18n %}<article class="write-up">
 <h1>How I built TallyPay</h1>
-<p>TallyPay takes mobile-money payments for a shop and keeps its books. The operator's answer can get lost, arrive twice or never arrive. Each payment must still be charged once, and the books must match the operator's statement.</p>
+<p>TallyPay takes mobile-money payments for a shop and keeps its books. The provider's answer can get lost, arrive twice or never arrive. Each payment must still be charged once, and the books must match the provider's statement.</p>
 
 <h2>What I chose</h2>
 <ul class="facts">
 <li class="card"><h3>Double entry in Postgres</h3><p>Each movement of money is an entry whose lines add up to zero. Postgres checks the sum when the transaction commits and refuses any later change or deletion, so a bug in the app cannot post an unbalanced entry.</p></li>
-<li class="card"><h3>Retry saved before the call</h3><p>Before calling the operator, TallyPay saves when it will ask again. The call carries the payment's own id, so a repeated call never charges twice. If the app crashes halfway, the retry is still in the database.</p></li>
+<li class="card"><h3>Retry saved before the call</h3><p>Before calling the provider, TallyPay saves when it will ask again. The call carries the payment's own id, so a repeated call never charges twice. If the app crashes halfway, the retry is still in the database.</p></li>
 <li class="card"><h3>Mbongo plays MTN and Airtel</h3><p>Payments go to Mbongo, a separate sandbox of the MTN and Airtel APIs. Each payment picks a scenario: request lost, answer lost, callback twice or never, a one-minute wait.</p></li>
 <li class="card"><h3>Idempotency keys</h3><p>The key, the payment and the response are committed together. Two identical requests at the same moment give one payment and the same response twice.</p></li>
-<li class="card"><h3>Daily reconciliation</h3><p>Once a day, the books are compared with the operator's statement. Money nobody expected goes to a suspense account until it is explained. One user proposes the fix, a second user approves it.</p></li>
+<li class="card"><h3>Daily reconciliation</h3><p>Once a day, the books are compared with the provider's statement. Money nobody expected goes to a suspense account until it is explained. One user proposes the fix, a second user approves it.</p></li>
 <li class="card"><h3>Job queue in Postgres</h3><p>Jobs are rows in a Postgres table, written in the same transaction as what created them. QStash only wakes the app when one is due, and a daily call runs any it missed.</p></li>
 <li class="card"><h3>Server-rendered pages</h3><p>HTML from the server, with some HTMX. Every form works without JavaScript, and the Content-Security-Policy allows only the site's own scripts.</p></li>
 <li class="card"><h3>Demo shops</h3><p>Each visitor gets a new shop with sample payments. After 24 hours its users, API keys and webhook endpoints are disabled; its entries stay, since entries cannot be deleted. A demo can make 20 payments, refunds or webhook calls, and all demos together 50 a day.</p></li>

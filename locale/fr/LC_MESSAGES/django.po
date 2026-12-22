@@ -823,9 +823,6 @@ msgstr "Le serveur de la boutique est en panne"
 msgid "Someone makes a mistake"
 msgstr "Quelqu’un se trompe"
 
-msgid "How it was built"
-msgstr "Comment TallyPay a été construit"
-
 msgid "API documentation"
 msgstr "Documentation de l’API"
 
@@ -963,20 +960,20 @@ msgstr "Vérifier les comptes"
 msgid "No account, no real money. Your shop is ready in seconds and closes after 24 hours."
 msgstr "Aucun compte à créer, et l’argent est fictif. Votre boutique est prête en quelques secondes et se ferme au bout de 24 heures."
 
-msgid "Go on, break a payment"
-msgstr "Allez-y, faites dérailler un paiement"
+msgid "The 2-minute tour"
+msgstr "La visite en 2 minutes"
 
 msgid "Create a payment and approve it on the payer's phone, or pick what goes wrong: a lost answer, a callback that never comes."
 msgstr "Créez un paiement et approuvez-le sur le téléphone du payeur, ou choisissez ce qui tourne mal : une réponse perdue, un rappel qui ne vient jamais."
 
-msgid "Switch off the shop's server. The webhook fails, waits and tries again. Switch it back on and it gets through."
-msgstr "Coupez le serveur de la boutique. Le webhook échoue, patiente, recommence. Rallumez-le et il finit par passer."
+msgid "Switch off the shop's test server. The webhook fails and is retried; switch the server back on and the next try gets through."
+msgstr "Éteignez le serveur de test de la boutique. Le webhook échoue et est relancé ; rallumez le serveur et l’essai suivant passe."
 
-msgid "Change sides and compare with the statement. A payment with 500 francs too much is there, in red."
-msgstr "Passez de l’autre côté et comparez avec le relevé. Un paiement avec 500 francs de trop est là, en rouge."
+msgid "Become operator 1 and compare the books with the statement: CMD-1008 shows 500 francs too much."
+msgstr "Devenez l’opérateur 1 et comparez les comptes au relevé : CMD-1008 a 500 francs de trop."
 
-msgid "Say what to do with them. You can't approve your own idea, so become the second operator and do it."
-msgstr "Dites quoi en faire. Vous ne pouvez pas approuver votre propre proposition : devenez le deuxième opérateur pour le faire."
+msgid "Propose a fix as operator 1, then approve it as operator 2: nobody can approve their own proposal."
+msgstr "Proposez une correction en tant qu’opérateur 1, puis approuvez-la en tant qu’opérateur 2 : personne ne peut approuver sa propre proposition."
 
 msgid "What can go wrong"
 msgstr "Ce qui peut mal tourner"
@@ -984,11 +981,11 @@ msgstr "Ce qui peut mal tourner"
 msgid "The problem"
 msgstr "Le problème"
 
-msgid "The provider goes quiet"
-msgstr "Le prestataire ne répond plus"
+msgid "The provider doesn't answer"
+msgstr "Le prestataire ne répond pas"
 
-msgid "Before calling, TallyPay had already noted when to ask again. Even a crash doesn't lose the payment."
-msgstr "Avant même d’appeler, TallyPay a noté quand redemander. Même si l’application plante, le paiement n’est pas perdu."
+msgid "The next status check is saved before the call, so a crash doesn't lose the payment."
+msgstr "La prochaine vérification est enregistrée avant l’appel : un plantage ne perd pas le paiement."
 
 msgid "The same request arrives twice"
 msgstr "La même demande arrive deux fois"
@@ -999,26 +996,26 @@ msgstr "Les deux portent la même clé : un seul paiement, et deux fois la mêm
 msgid "The amount is wrong"
 msgstr "Le montant est faux"
 
-msgid "Every day, the books are checked against the provider's statement. One person suggests a fix, and a second one has to agree."
-msgstr "Chaque jour, on compare les comptes au relevé. Une personne propose une solution, une autre doit être d’accord."
+msgid "Every day, the books are compared with the provider's statement. One operator proposes a fix, a second approves it."
+msgstr "Chaque jour, les comptes sont comparés au relevé du prestataire. Un opérateur propose une correction, un second l’approuve."
 
-msgid "We keep knocking for about 31 hours, or 11 minutes in the demo. After that, one click sends it again."
-msgstr "On réessaie pendant environ 31 heures, ou 11 minutes dans la démo. Ensuite, un clic suffit pour le renvoyer."
+msgid "Webhooks are retried for about 31 hours (11 minutes in the demo), then can be sent again with one click."
+msgstr "Les webhooks sont relancés pendant environ 31 heures (11 minutes dans la démo), puis peuvent être renvoyés en un clic."
 
-msgid "I wrote a bug"
-msgstr "J’ai laissé passer un bug"
+msgid "A bug in the app"
+msgstr "Un bug dans l’application"
 
-msgid "Postgres does the sum again. If an entry doesn't balance, it's out, and old entries can't be touched."
-msgstr "Postgres refait l’addition. Si une écriture ne tombe pas juste, elle est refusée, et personne ne peut toucher aux anciennes."
+msgid "Postgres refuses any entry that doesn't balance, and any change to an existing entry."
+msgstr "Postgres refuse toute écriture déséquilibrée et toute modification d’une écriture existante."
 
-msgid "Nothing gets erased. You write the opposite entry, as in a paper ledger."
-msgstr "On n’efface rien. On passe l’écriture inverse, comme dans un registre papier."
+msgid "Nothing is deleted: a mistake is corrected with an opposite entry."
+msgstr "Rien n’est effacé : une erreur se corrige par une écriture inverse."
 
 msgid "Under the hood"
 msgstr "Sous le capot"
 
-msgid "Python, Django, Postgres, and HTMX for the pages. The code is open, and I wrote up my choices and what still falls short."
-msgstr "Python, Django et Postgres, avec HTMX pour les pages. Le code est public, et j’ai expliqué mes choix et ce qui manque encore."
+msgid "Python, Django, Postgres and HTMX. The code is public, and the write-up lists the choices and the limits."
+msgstr "Python, Django, Postgres et HTMX. Le code est public, et la page « Comment je l’ai construit » détaille les choix et les limites."
 
 msgid "“I've paid.”"
 msgstr "« J’ai payé. »"
@@ -1026,20 +1023,17 @@ msgstr "« J’ai payé. »"
 msgid "“I haven't got it.”"
 msgstr "« Je n’ai rien reçu. »"
 
-msgid "TallyPay keeps track of every mobile-money payment and checks it against the provider's statement, so you know where the money is."
-msgstr "TallyPay suit chaque paiement mobile money et le compare au relevé du prestataire. Vous savez ainsi où est l’argent."
+msgid "TallyPay takes MTN and Airtel mobile-money payments for a shop, keeps double-entry books and checks them every day against the provider's statement."
+msgstr "TallyPay encaisse des paiements MTN et Airtel pour une boutique, tient ses comptes en partie double et les compare chaque jour au relevé du prestataire."
 
-msgid "Three orders, and two versions of each. TallyPay puts them side by side."
-msgstr "Trois commandes, deux versions pour chacune. TallyPay les met côte à côte."
+msgid "Three gaps the daily comparison can find. The demo starts with CMD‑1008."
+msgstr "Trois écarts que la comparaison quotidienne peut trouver. La démo commence avec CMD‑1008."
 
-msgid "Taken, but nobody said so"
-msgstr "Prélevé sans que personne ne prévienne"
+msgid "Still waiting, not in the statement"
+msgstr "Toujours en attente, absent du relevé"
 
 msgid "500 francs too much"
 msgstr "500 francs de trop"
-
-msgid "Not in the statement"
-msgstr "Absent du relevé"
 
 msgid "Light"
 msgstr "Clair"
